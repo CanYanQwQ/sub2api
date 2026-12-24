@@ -64,6 +64,28 @@ type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestPrepareDownloadsRuntimeFromOwnerRepository(t *testing.T) {
+	m := New(t.TempDir(), "1.0.0", "http://127.0.0.1:4040", "synthetic-worker-token")
+	name := "sub2api-reauth_1.0.0_linux_" + runtime.GOARCH + ".tar.gz"
+	var requested []string
+	m.client = &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+		requested = append(requested, req.URL.String())
+		body := []byte("tampered runtime archive")
+		if len(requested) == 1 {
+			var err error
+			body, err = json.Marshal(map[string]any{"assets": []map[string]string{{"name": name, "digest": "sha256:" + strings.Repeat("0", 64)}}})
+			require.NoError(t, err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
+	})}
+	_, err := m.prepare(context.Background())
+	require.ErrorContains(t, err, "runtime checksum mismatch")
+	require.Equal(t, []string{
+		"https://api.github.com/repos/CanYanQwQ/sub2api/releases/tags/v1.0.0",
+		"https://github.com/CanYanQwQ/sub2api/releases/download/v1.0.0/" + name,
+	}, requested)
+}
+
 func TestPrepareVerifiesDigestBeforeExecutingAndReusesCache(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux runtime")

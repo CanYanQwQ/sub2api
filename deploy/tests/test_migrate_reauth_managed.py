@@ -135,6 +135,11 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("OPENAI_REAUTH_CONCURRENCY=4", dropin)
             self.assertEqual((base / "data/credential-worker/totp-recovery/key.bin").read_bytes(), b"synthetic-key")
             self.assertTrue((base / "old-journal/history.enc").is_file())
+            architecture = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
+            self.assertEqual(migration.download.call_args_list[0].args[0],
+                             "https://api.github.com/repos/CanYanQwQ/sub2api/releases/tags/v2.11.1")
+            self.assertEqual(migration.download.call_args_list[1].args[0],
+                             "https://github.com/CanYanQwQ/sub2api/releases/download/v2.11.1/sub2api-reauth_2.11.1_linux_" + architecture + ".tar.gz")
             migration.subprocess.run.assert_called_once()
 
     def test_failure_restores_sidecar_and_retains_both_journals(self):

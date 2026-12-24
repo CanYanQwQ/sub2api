@@ -272,6 +272,8 @@ class ReleaseMatrixTest(unittest.TestCase):
         self.assertIn('|UpdateService.*)$', commands)
         self.assertIn('TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn', commands)
         self.assertIn('TestUpdateCacheUsesOwnerNamespace', commands)
+        self.assertIn('go test -p 2 ./internal/reauthruntime -count=1', commands)
+        self.assertIn("go test -p 2 ./cmd/server -run '^TestPersonalPluginCompatibilityVersion$' -count=1", commands)
         frontend_step = next(step for step in jobs['build-frontend']['steps']
                              if step.get('name') == 'Test account reasoning ID controls')
         self.assertIn('CreateAccountModal.spec.ts', frontend_step['run'])
@@ -282,6 +284,29 @@ class ReleaseMatrixTest(unittest.TestCase):
         for name in ('Dockerfile', 'Dockerfile.goreleaser'):
             source = (ROOT / name).read_text()
             self.assertIn('org.opencontainers.image.source="https://github.com/CanYanQwQ/sub2api"', source)
+        for name in ('docker-compose.yml', 'docker-compose.local.yml', 'docker-compose.standalone.yml'):
+            compose = yaml.safe_load((ROOT / 'deploy' / name).read_text())
+            self.assertEqual(compose['services']['sub2api']['image'], 'ghcr.io/canyanqwq/sub2api:latest')
+
+    def test_personal_deployment_helpers_use_the_owner_release_stream(self):
+        expected = {
+            'deploy/install.sh': ['GITHUB_REPO="${SUB2API_GITHUB_REPO:-CanYanQwQ/sub2api}"'],
+            'deploy/docker-deploy.sh': ['GITHUB_RAW_URL="https://raw.githubusercontent.com/CanYanQwQ/sub2api/production/deploy"'],
+            'deploy/migrate-reauth-managed.py': ['GITHUB_REPO = "CanYanQwQ/sub2api"',
+                                                  '"https://api.github.com/repos/" + GITHUB_REPO + "/releases/tags/v"',
+                                                  '"https://github.com/" + GITHUB_REPO + "/releases/download/v"'],
+            'deploy/upgrade-k3s.sh': ['https://raw.githubusercontent.com/CanYanQwQ/sub2api/$version/deploy/upgrade-k3s.py'],
+            'deploy/upgrade-k3s.py': ["REPO = 'CanYanQwQ/sub2api'", "IMAGE = 'ghcr.io/' + REPO.lower()",
+                                       "'repository:' + REPO.lower() + ':pull'", "'https://ghcr.io/v2/' + REPO.lower()"],
+            'deploy/lb-controller/node.py': ["OLD_REPO = 'https://api.github.com/repos/CanYanQwQ/sub2api'"],
+            'deploy/lb-controller/schema.py': ['https://codeload.github.com/CanYanQwQ/sub2api/tar.gz/'],
+            'deploy/kubernetes/render.py': [r'(ghcr\.io/canyanqwq/sub2api)@(sha256:[0-9a-f]{64})'],
+        }
+        for name, fragments in expected.items():
+            source = (ROOT / name).read_text()
+            for fragment in fragments:
+                with self.subTest(file=name, fragment=fragment):
+                    self.assertIn(fragment, source)
 
 
 if __name__ == '__main__':

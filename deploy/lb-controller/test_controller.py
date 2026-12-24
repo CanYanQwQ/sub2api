@@ -762,6 +762,21 @@ class ControllerTests(unittest.TestCase):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_release_metadata_uses_owner_repository(self):
+        import controller
+        with patch('controller.urllib.request.urlopen') as fetch:
+            fetch.return_value.__enter__.return_value.read.return_value = b'{}'
+            self.assertEqual(controller.github('/releases/tags/v1.0.0'), {})
+        self.assertEqual(fetch.call_args.args[0].full_url, 'https://api.github.com/repos/CanYanQwQ/sub2api/releases/tags/v1.0.0')
+
+    def test_schema_catalog_download_uses_owner_repository(self):
+        import schema
+        with tempfile.TemporaryDirectory() as directory:
+            with patch('schema.urllib.request.urlopen', side_effect=RuntimeError('mock download')) as fetch:
+                with self.assertRaisesRegex(RuntimeError, 'mock download'):
+                    schema.catalog(Path(directory), 'a' * 40)
+        fetch.assert_called_once_with('https://codeload.github.com/CanYanQwQ/sub2api/tar.gz/' + 'a' * 40, timeout=30)
+
     def test_official_download_hosts_only(self):
         node.validate_url('https://github.com/ranxi2001/sub2api/releases/download/v1.2.3/a.tar.gz')
         for url in ('http://github.com/a', 'https://github.com.attacker.test/a', 'https://u:p@github.com/a', 'https://127.0.0.1/a', 'https://github.com:8443/a'):

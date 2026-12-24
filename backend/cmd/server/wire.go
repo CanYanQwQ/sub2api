@@ -93,7 +93,7 @@ func provideServiceBuildInfo(buildInfo handler.BuildInfo) service.BuildInfo {
 
 func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 	return service.PluginHostInfo{
-		Version:   buildInfo.Version,
+		Version:   pluginCompatibilityVersion,
 		BuildType: buildInfo.BuildType,
 	}
 }

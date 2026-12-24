@@ -21,6 +21,24 @@ def workload():
 
 
 class UpgradeTests(unittest.TestCase):
+    def test_release_metadata_uses_owner_repository(self):
+        with patch.object(u, 'fetch', return_value=b'{}') as fetch:
+            self.assertEqual(u.api('releases/tags/v1.0.0'), {})
+            fetch.assert_called_once_with('https://api.github.com/repos/CanYanQwQ/sub2api/releases/tags/v1.0.0')
+
+    def test_registry_downloads_use_lowercase_owner(self):
+        config = json.dumps({'os': 'linux', 'architecture': 'amd64', 'config': {'Labels': {
+            'org.opencontainers.image.version': '1.0.0', 'org.opencontainers.image.revision': 'a' * 40}}}).encode()
+        config_digest = 'sha256:' + u.hashlib.sha256(config).hexdigest()
+        manifest = json.dumps({'config': {'digest': config_digest}}).encode()
+        with patch.object(u, 'fetch', side_effect=[b'{"token":"mock"}', manifest, config]) as fetch:
+            image = u.resolve_image('v1.0.0', 'amd64', 'a' * 40)
+        self.assertEqual(image, 'ghcr.io/canyanqwq/sub2api@sha256:' + u.hashlib.sha256(manifest).hexdigest())
+        token_url = u.urllib.parse.urlparse(fetch.call_args_list[0].args[0])
+        self.assertEqual(u.urllib.parse.parse_qs(token_url.query)['scope'], ['repository:canyanqwq/sub2api:pull'])
+        self.assertEqual(fetch.call_args_list[1].args[0], 'https://ghcr.io/v2/canyanqwq/sub2api/manifests/1.0.0')
+        self.assertEqual(fetch.call_args_list[2].args[0], 'https://ghcr.io/v2/canyanqwq/sub2api/blobs/' + config_digest)
+
     def test_updates_image_and_init_checksum_without_changing_configuration(self):
         before = workload()
         saved = copy.deepcopy(before)

@@ -117,6 +117,12 @@ jobs:
       - name: Test owner-scoped release cache
         working-directory: backend
         run: go test -p 2 ./internal/repository -run '^TestUpdateCacheUsesOwnerNamespace$' -count=1
+      - name: Test owner-scoped re-login runtime downloads
+        working-directory: backend
+        run: go test -p 2 ./internal/reauthruntime -count=1
+      - name: Test personal release and plugin compatibility versions
+        working-directory: backend
+        run: go test -p 2 ./cmd/server -run '^TestPersonalPluginCompatibilityVersion$' -count=1
 
   build-frontend:
     needs: prepare

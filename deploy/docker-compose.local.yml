@@ -24,7 +24,7 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
-    image: ghcr.io/ranxi2001/sub2api:latest
+    image: ghcr.io/canyanqwq/sub2api:latest
     container_name: sub2api
     restart: unless-stopped
     # Allow HTTP drain and billing cleanup to finish before the container is killed.

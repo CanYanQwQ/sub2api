@@ -1,744 +1,116 @@
-# Sub2API Deployment Files
+# 个人版部署与更新指南
 
-This directory contains files for deploying Sub2API on Linux servers and Apple-silicon Macs.
+本目录随 `CanYanQwQ/sub2api` 维护，默认程序、Compose 镜像、安装脚本及辅助运行时来源均为个人仓库。完整流程见[中文维护教程](../docs/personal-maintenance.md)，版本关系见[源码基线记录](../docs/upstream-baseline.md)。
 
-网页注册额度、登录失败封禁及可信代理升级要求见 [网页认证 IP 防护](AUTH_IP_GUARD.md)。
+- 个人仓库：[CanYanQwQ/sub2api](https://github.com/CanYanQwQ/sub2api)。
+- 程序与校验文件：[GitHub Releases](https://github.com/CanYanQwQ/sub2api/releases)。
+- 镜像：`ghcr.io/canyanqwq/sub2api`。
+- 个人 1.0 系列的首个完整程序版本为 `1.0.0`，标签为 `v1.0.0`。以下版本示例以对应个人 Release 和镜像已经发布为前提。
 
-## 移除用户流量记录（迁移 398）
+**已有生产站点直接看“已有站点更新”，不要为了升级重新执行全新安装流程。** 构建由自己的电脑或 GitHub 托管运行器完成，生产服务器只下载并运行正式产物。
 
-首次运行含迁移 398 的版本时会删除 `user_traffic_events`、`user_traffic_hourly` 及其索引。需要保留历史上传和下载字节数的站点应在升级前导出这两张表。共享数据库的旧实例应先停止采集，再启动新版本，避免旧 worker 在迁移后继续重试写入。用量与扣费仍由原有计费链路记录。
+## 已有站点更新前
 
-各节点启动时清理本机数据目录下 `user-traffic-pending/` 的旧事件、隔离事件和临时文件。只读卷或已下线节点遗留的补偿文件需在相应存储上处理。回退旧程序如需恢复流量功能，应同时恢复两张表的结构和所需历史数据；旧版已登记的迁移 307/308 不会因回退二进制而重跑。
+1. 找到实际部署目录、Compose 文件和服务名，核对运行程序版本与镜像版本，不只看镜像标签。
+2. 备份数据库、原有 `.env`、持久化配置、当前程序/镜像版本，以及实际数据卷或目录的映射记录。备份不要上传公开仓库。
+3. **保留原有 `.env`、`data`、PostgreSQL 和 Redis 的挂载及命名空间**，不重新生成已有密钥，不替换整个部署目录。已有数据库密码、JWT 和加密密钥不能按新安装方式随意重建。
+4. 阅读目标 Release 说明，评估数据库迁移、停机窗口和在途请求；共享数据库/Redis 的多实例还要检查版本和租约配置兼容性。
 
-## API Key 并发槽位 TTL 与升级切换
+不要通过重新安装、清空数据库或删除数据卷来处理应用升级问题。禁止执行 `docker compose down -v`；不要清空数据库、数据库目录或全库刷新 Redis。
 
-`gateway.api_key_slot_ttl_seconds` 只调整共享 Redis 实现的普通 API Key active slots。默认 `0` 继承 `gateway.concurrency_slot_ttl_minutes`；保持默认值升级不会缩短原租约。显式值至少为 30 秒，120 秒可作为运维评估起点；30 秒下限是配置策略，未经过负载测量，不构成安全 SLA。account/user 槽位、Live 自身租约、WS ingress 租约及 regional concurrency authority 继续沿用各自期限。
+## 全新 Docker 安装
 
-运行中的请求复用既有续租、watchdog 和精确释放流程。进程硬退出后，槽位在最后一次成功 Redis 更新时间加有效 TTL 后，由相关准入或统计访问清理，或随 Redis key 到期释放；重启不会立即清零。单独设置短 TTL 不能代替请求取消与退出确认。
-
-**共享同一 Redis 槽位命名空间的进程必须使用相同的有效 API Key TTL。首次启用短 TTL、修改有效 TTL、回退配置或回滚到不识别该字段的旧二进制时，都必须统一 drain，禁止长短 TTL 实例混跑。** 准入和统计读取会按调用进程的 TTL 裁剪成员；短 TTL 进程可能把仍按长周期续租的活跃请求误判为到期，提前重新授予容量。
-
-1. 保存当前二进制与配置，记录旧、新有效 TTL，以及共享该槽位命名空间的全部实例。配置为 `0` 时，也要计入继承的分钟值；regional authority 不应用这个独立 TTL。
-2. 从负载均衡和其他入口撤下全部旧 TTL 实例，停止接收新请求，等待已有 HTTP/SSE、WebSocket turn 和相关 Live 会话正常结束。确认实际转发及槽位所有权已结束后再停止旧实例；达到 drain 超时或进程退出，本身不能证明上游请求已停止。
-3. 确认旧 TTL 进程及其相关统计读取已全部停止，再以统一的新有效 TTL 启动实例并恢复流量。不得逐个滚动切换不同 TTL 的实例，也不得通过清 Redis、删除其他进程成员或启动清理扫描替代 drain。
-4. 核对实际加载的配置、服务日志、并发统计及请求路径。回滚执行同一套 drain；旧二进制忽略专用字段后会恢复共享 TTL，不能直接与短 TTL 实例并行运行。
-
-新增回归覆盖默认继承、独立 TTL、失效回收、双客户端活跃成员、队列和 Live handoff，以及 account/user 与 regional 隔离。实际负载、多 Pod drain 和生产切换仍需在各自环境验收；测试通过不代表这些操作已验证。
-
-## Deployment Methods
-
-| Method | Best For | Setup Wizard |
-|--------|----------|--------------|
-| **Docker Compose** | Quick setup, all-in-one | Not needed (auto-setup) |
-| **Apple container** | Native local stack on macOS 26 | Not needed (auto-setup) |
-| **Binary Install** | Production servers, systemd | Web-based wizard |
-| **[Kubernetes / K3s](kubernetes/README.md)** | Request replicas with a shared primary | Pre-provisioned config / Secrets |
-
-## Files
-
-| File | Description |
-|------|-------------|
-| `docker-compose.yml` | Docker Compose configuration (named volumes) |
-| `docker-compose.local.yml` | Docker Compose configuration (local directories, easy migration) |
-| `docker-deploy.sh` | **One-click Docker deployment script (recommended)** |
-| `apple-container.sh` | Native Apple `container` lifecycle script |
-| `APPLE_CONTAINER.md` | Apple `container` deployment and operations guide |
-| `.env.example` | Container environment variables template |
-| `DOCKER.md` | Docker Hub documentation |
-| `install.sh` | One-click binary installation script |
-| `migrate-reauth-managed.py` | 将旧登录 Worker 迁入随主程序版本自动升级的内置管理器，见 [迁移说明](MANAGED_WORKER.md) |
-| `install-datamanagementd.sh` | datamanagementd 一键安装脚本 |
-| `sub2api.service` | Systemd service unit file |
-| `sub2api-datamanagementd.service` | datamanagementd systemd service unit file |
-| `DATAMANAGEMENTD_CN.md` | datamanagementd 部署与联动说明（中文） |
-| `config.example.yaml` | Example configuration file |
-| `install-mihomo-codex.sh` | Optional Mihomo sidecar for rotating Codex ticket harvest exits |
-| `mihomo-codex.service` | Systemd unit for the Mihomo ticket proxy |
-| `mihomo-codex.config.example.yaml` | Sanitized Mihomo subscription configuration example |
-| `EDGE_SECURITY.md` | Reverse proxy, CDN/WAF, trusted proxy, and ingress hardening guide |
-
----
-
-## Apple container Deployment
-
-Apple-silicon Macs running macOS 26 can run the complete Sub2API, PostgreSQL, and Redis stack with Apple `container` 1.1.0 or newer:
+仅适用于尚未部署的**空目录和新环境**。先确认已有 Docker 与 Compose，再下载个人仓库的准备脚本，阅读后执行：
 
 ```bash
-./apple-container.sh init
-./apple-container.sh up
-./apple-container.sh status
-./apple-container.sh logs app -f
+curl -fL https://raw.githubusercontent.com/CanYanQwQ/sub2api/production/deploy/docker-deploy.sh -o docker-deploy.sh
+less docker-deploy.sh
+bash docker-deploy.sh
 ```
 
-The script uses Apple named volumes, starts dependencies in order, and performs live readiness checks. The application container supervises the Sub2API process so the Web UI's update-and-restart flow can relaunch an updated binary. It does not provide host-level automatic startup; run `./apple-container.sh up` after a host reboot. Docker Compose remains the recommended production deployment path.
+准备脚本会在当前目录生成 `docker-compose.yml`、`.env` 及应用/数据库/Redis 数据目录。它不是已有站点的更新脚本。脚本输出和初始化日志可能含敏感初始化信息，应私下保管，不要粘贴到公开 Issue 或构建日志。
 
-See [APPLE_CONTAINER.md](./APPLE_CONTAINER.md) for configuration, upgrades, persistence, networking behavior, and limitations.
-
----
-
-## Docker Deployment (Recommended)
-
-### Method 1: One-Click Deployment (Recommended)
-
-Use the automated preparation script for the easiest setup:
-
-```bash
-# Download and run the preparation script
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/docker-deploy.sh | bash
-
-# Or download first, then run
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/docker-deploy.sh -o docker-deploy.sh
-chmod +x docker-deploy.sh
-./docker-deploy.sh
-```
-
-**What the script does:**
-- Downloads `docker-compose.local.yml` and `.env.example`
-- Automatically generates secure secrets (JWT_SECRET, TOTP_ENCRYPTION_KEY, POSTGRES_PASSWORD)
-- Creates `.env` file with generated secrets
-- Creates necessary data directories (data/, postgres_data/, redis_data/)
-- **Displays generated credentials** (POSTGRES_PASSWORD, JWT_SECRET, etc.)
-
-**After running the script:**
-```bash
-# Start services
-docker compose -f docker-compose.local.yml up -d
-
-# View logs
-docker compose -f docker-compose.local.yml logs -f sub2api
-
-# If admin email/password were auto-generated, find them in logs:
-docker compose -f docker-compose.local.yml logs sub2api | grep "Generated admin"
-
-# Access Web UI
-# http://localhost:8080
-```
-
-### Method 2: Manual Deployment
-
-If you prefer manual control:
-
-```bash
-# Clone repository
-git clone --branch production https://github.com/ranxi2001/sub2api.git
-cd sub2api/deploy
-
-# Configure environment
-cp .env.example .env
-chmod 600 .env
-nano .env  # Set POSTGRES_PASSWORD and other required variables
-
-# Generate secure secrets (recommended)
-JWT_SECRET=$(openssl rand -hex 32)
-TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)
-echo "JWT_SECRET=${JWT_SECRET}" >> .env
-echo "TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY}" >> .env
-
-# Create data directories
-mkdir -p data postgres_data redis_data
-
-# Start all services using local directory version
-docker compose -f docker-compose.local.yml up -d
-
-# View logs (check for auto-generated admin email and password)
-docker compose -f docker-compose.local.yml logs -f sub2api
-
-# Access Web UI
-# http://localhost:8080
-```
-
-### Deployment Version Comparison
-
-| Version | Data Storage | Migration | Best For |
-|---------|-------------|-----------|----------|
-| **docker-compose.local.yml** | Local directories (./data, ./postgres_data, ./redis_data) | ✅ Easy (tar entire directory) | Production, need frequent backups/migration |
-| **docker-compose.yml** | Named volumes (/var/lib/docker/volumes/) | ⚠️ Requires docker commands | Simple setup, don't need migration |
-
-**Recommendation:** Use `docker-compose.local.yml` (deployed by `docker-deploy.sh`) for easier data management and migration.
-
-### Docker behind host Nginx: trusted client IPs
-
-Registration quotas and authentication abuse protection always use the trusted
-proxy chain. With host Nginx and a Docker published port, the application's TCP
-peer may be a bridge gateway, which is not trusted by default. Configure only
-the actual proxy IPs through `SERVER_TRUSTED_PROXIES` in `.env` or the persistent
-`/app/data/config.yaml`. Leave the environment variable **unset**, not empty, to
-keep YAML configuration. Updating `.env` alone has no effect with an older
-Compose template that does not pass this variable through.
-
-See [Docker + host Nginx trusted proxy configuration](../docs/docker-trusted-proxies.md)
-for peer inspection, exact proxy configuration, application-only recreation,
-registration IP diagnostics and preserving site settings across template updates.
-
-### How Auto-Setup Works
-
-When using Docker Compose with `AUTO_SETUP=true`:
-
-1. On first run, the system automatically:
-   - Connects to PostgreSQL and Redis
-   - Applies database migrations (SQL files in `backend/migrations/*.sql`) and records them in `schema_migrations`
-   - Generates JWT secret (if not provided)
-   - Creates admin account (email and password auto-generated if not provided; a provided password must be 8-72 bytes)
-   - Writes config.yaml
-
-2. No manual Setup Wizard needed - just configure `.env` and start
-
-3. If `ADMIN_EMAIL` / `ADMIN_PASSWORD` are not set, check logs for the generated admin email (login username) and password:
-   ```bash
-   docker compose logs sub2api | grep "Generated admin"
-   ```
-
-### Startup and Database Recovery
-
-Sub2API applies database migrations during application startup. PostgreSQL can
-remain in its recovery/startup phase briefly after a host or Docker daemon
-restart. The application retries transient PostgreSQL startup and connection
-errors with bounded exponential backoff, then starts automatically when the
-database becomes ready. Authentication errors, migration checksum mismatches,
-SQL errors, and other permanent configuration or data errors fail immediately.
-
-The Compose example also uses a PostgreSQL health check that verifies both
-server readiness and a simple SQL query. `depends_on: condition: service_healthy`
-controls dependency ordering for a fresh Compose start, but it is not a
-replacement for application-level retries when Docker restores existing
-containers after a host restart.
-
-For systemd deployments, keep `Restart=always` and `RestartSec` configured in
-`sub2api.service`; the application retry covers transient database startup,
-while systemd remains the supervisor for permanent process exits. For
-Kubernetes, use a PostgreSQL readiness probe and retain the Sub2API startup
-retry behavior; configure the application liveness probe separately so a
-database recovery period is not treated as a permanent process failure.
-
-### Database Migration Notes (PostgreSQL)
-
-- Migrations are applied in lexicographic order (e.g. `001_...sql`, `002_...sql`).
-- `schema_migrations` tracks applied migrations (filename + checksum).
-- Migrations are forward-only; rollback requires a DB backup restore or a manual compensating SQL script.
-
-**Verify `users.allowed_groups` → `user_allowed_groups` backfill**
-
-During the incremental GORM→Ent migration, `users.allowed_groups` (legacy `BIGINT[]`) is being replaced by a normalized join table `user_allowed_groups(user_id, group_id)`.
-
-Run this query to compare the legacy data vs the join table:
-
-```sql
-WITH old_pairs AS (
-  SELECT DISTINCT u.id AS user_id, x.group_id
-  FROM users u
-  CROSS JOIN LATERAL unnest(u.allowed_groups) AS x(group_id)
-  WHERE u.allowed_groups IS NOT NULL
-)
-SELECT
-  (SELECT COUNT(*) FROM old_pairs)           AS old_pair_count,
-  (SELECT COUNT(*) FROM user_allowed_groups) AS new_pair_count;
-```
-
-### datamanagementd（数据管理）联动
-
-如需启用管理后台“数据管理”功能，请额外部署宿主机 `datamanagementd`：
-
-- 主进程固定探测 `/tmp/sub2api-datamanagement.sock`
-- Docker 场景下需把宿主机 Socket 挂载到容器内同路径
-- 详细步骤见：`deploy/DATAMANAGEMENTD_CN.md`
-
-### Commands
-
-For **local directory version** (docker-compose.local.yml):
-
-```bash
-# Start services
-docker compose -f docker-compose.local.yml up -d
-
-# Stop services
-docker compose -f docker-compose.local.yml down
-
-# View logs
-docker compose -f docker-compose.local.yml logs -f sub2api
-
-# Restart Sub2API only
-docker compose -f docker-compose.local.yml restart sub2api
-
-# Update to latest version
-docker compose -f docker-compose.local.yml pull
-docker compose -f docker-compose.local.yml up -d
-
-# Remove all data (caution!)
-docker compose -f docker-compose.local.yml down
-rm -rf data/ postgres_data/ redis_data/
-```
-
-For **named volumes version** (docker-compose.yml):
-
-```bash
-# Start services
-docker compose up -d
-
-# Stop services
-docker compose down
-
-# View logs
-docker compose logs -f sub2api
-
-# Restart Sub2API only
-docker compose restart sub2api
-
-# Update to latest version
-docker compose pull
-docker compose up -d
-
-# Remove all data (caution!)
-docker compose down -v
-```
-
-### Environment Variables
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `POSTGRES_PASSWORD` | **Yes** | - | PostgreSQL password |
-| `JWT_SECRET` | **Recommended** | *(auto-generated)* | JWT secret (fixed for persistent sessions) |
-| `TOTP_ENCRYPTION_KEY` | **Recommended** | *(auto-generated)* | TOTP encryption key (fixed for persistent 2FA) |
-| `SERVER_PORT` | No | `8080` | Server port |
-| `ADMIN_EMAIL` | No | *(auto-generated)* | Admin email (login username) |
-| `ADMIN_PASSWORD` | No | *(auto-generated)* | Admin password (8-72 bytes) |
-| `TZ` | No | `Asia/Shanghai` | Timezone |
-| `UPDATE_GITHUB_TOKEN` | No | *(empty)* | Token for `api.github.com` release checks only; asset downloads remain anonymous. |
-| `GEMINI_OAUTH_CLIENT_ID` | No | *(builtin)* | Google OAuth client ID (Gemini OAuth). Leave empty to use the built-in Gemini CLI client. |
-| `GEMINI_OAUTH_CLIENT_SECRET` | No | *(builtin)* | Google OAuth client secret (Gemini OAuth). Leave empty to use the built-in Gemini CLI client. |
-| `GEMINI_OAUTH_SCOPES` | No | *(default)* | OAuth scopes (Gemini OAuth) |
-| `GEMINI_QUOTA_POLICY` | No | *(empty)* | JSON overrides for Gemini local quota simulation (Code Assist only). |
-| `GATEWAY_API_KEY_QUEUE_MAX_WAITING` | No | `5` | Extra waiting requests per API key with `concurrency_limit>0`; `0` disables key queueing and restores immediate `429`. Read at process start; recreate the container after changing. |
-| `GATEWAY_API_KEY_QUEUE_TIMEOUT_SECONDS` | No | `30` | Per-request wait budget in seconds for key capacity; must be a positive integer. Read at process start; recreate the container after changing. |
-
-See `.env.example` for all available options.
-
-> **Note:** The `docker-deploy.sh` script automatically generates `JWT_SECRET`, `TOTP_ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` for you.
-
-### Easy Migration (Local Directory Version)
-
-When using `docker-compose.local.yml`, all data is stored in local directories, making migration simple:
-
-```bash
-# On source server: Stop services and create archive
-cd /path/to/deployment
-docker compose -f docker-compose.local.yml down
-cd ..
-tar czf sub2api-complete.tar.gz deployment/
-
-# Transfer to new server
-scp sub2api-complete.tar.gz user@new-server:/path/to/destination/
-
-# On new server: Extract and start
-tar xzf sub2api-complete.tar.gz
-cd deployment/
-docker compose -f docker-compose.local.yml up -d
-```
-
-Your entire deployment (configuration + data) is migrated!
-
----
-
-## Gemini OAuth Configuration
-
-Sub2API supports three methods to connect to Gemini:
-
-### Method 1: Code Assist OAuth (Recommended for GCP Users)
-
-**No configuration needed** - always uses the built-in Gemini CLI OAuth client (public).
-
-1. Leave `GEMINI_OAUTH_CLIENT_ID` and `GEMINI_OAUTH_CLIENT_SECRET` empty
-2. In the Admin UI, create a Gemini OAuth account and select **"Code Assist"** type
-3. Complete the OAuth flow in your browser
-
-> Note: Even if you configure `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET` for AI Studio OAuth,
-> Code Assist OAuth will still use the built-in Gemini CLI client.
-
-**Requirements:**
-- Google account with access to Google Cloud Platform
-- A GCP project (auto-detected or manually specified)
-
-**How to get Project ID (if auto-detection fails):**
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Click the project dropdown at the top of the page
-3. Copy the Project ID (not the project name) from the list
-4. Common formats: `my-project-123456` or `cloud-ai-companion-xxxxx`
-
-### Method 2: AI Studio OAuth (For Regular Google Accounts)
-
-Requires your own OAuth client credentials.
-
-**Step 1: Create OAuth Client in Google Cloud Console**
-
-1. Go to [Google Cloud Console - Credentials](https://console.cloud.google.com/apis/credentials)
-2. Create a new project or select an existing one
-3. **Enable the Generative Language API:**
-   - Go to "APIs & Services" → "Library"
-   - Search for "Generative Language API"
-   - Click "Enable"
-4. **Configure OAuth Consent Screen** (if not done):
-   - Go to "APIs & Services" → "OAuth consent screen"
-   - Choose "External" user type
-   - Fill in app name, user support email, developer contact
-   - Add scopes: `https://www.googleapis.com/auth/generative-language.retriever` (and optionally `https://www.googleapis.com/auth/cloud-platform`)
-   - Add test users (your Google account email)
-5. **Create OAuth 2.0 credentials:**
-   - Go to "APIs & Services" → "Credentials"
-   - Click "Create Credentials" → "OAuth client ID"
-   - Application type: **Web application** (or **Desktop app**)
-   - Name: e.g., "Sub2API Gemini"
-   - Authorized redirect URIs: Add `http://localhost:1455/auth/callback`
-6. Copy the **Client ID** and **Client Secret**
-7. **⚠️ Publish to Production (IMPORTANT):**
-   - Go to "APIs & Services" → "OAuth consent screen"
-   - Click "PUBLISH APP" to move from Testing to Production
-   - **Testing mode limitations:**
-     - Only manually added test users can authenticate (max 100 users)
-     - Refresh tokens expire after 7 days
-     - Users must be re-added periodically
-   - **Production mode:** Any Google user can authenticate, tokens don't expire
-   - Note: For sensitive scopes, Google may require verification (demo video, privacy policy)
-
-**Step 2: Configure Environment Variables**
-
-```bash
-GEMINI_OAUTH_CLIENT_ID=your-client-id.apps.googleusercontent.com
-GEMINI_OAUTH_CLIENT_SECRET=GOCSPX-your-client-secret
-
-# 可选：如需使用 Gemini CLI 内置 OAuth Client（Code Assist / Google One）
-# 安全说明：本仓库不会内置该 client_secret，请在运行环境通过环境变量注入。
-# GEMINI_CLI_OAUTH_CLIENT_SECRET=GOCSPX-your-built-in-secret
-```
-
-**Step 3: Create Account in Admin UI**
-
-1. Create a Gemini OAuth account and select **"AI Studio"** type
-2. Complete the OAuth flow
-   - After consent, your browser will be redirected to `http://localhost:1455/auth/callback?code=...&state=...`
-   - Copy the full callback URL (recommended) or just the `code` and paste it back into the Admin UI
-
-### Method 3: API Key (Simplest)
-
-1. Go to [Google AI Studio](https://aistudio.google.com/app/apikey)
-2. Click "Create API key"
-3. In Admin UI, create a Gemini **API Key** account
-4. Paste your API key (starts with `AIza...`)
-
-### Comparison Table
-
-| Feature | Code Assist OAuth | AI Studio OAuth | API Key |
-|---------|-------------------|-----------------|---------|
-| Setup Complexity | Easy (no config) | Medium (OAuth client) | Easy |
-| GCP Project Required | Yes | No | No |
-| Custom OAuth Client | No (built-in) | Yes (required) | N/A |
-| Rate Limits | GCP quota | Standard | Standard |
-| Best For | GCP developers | Regular users needing OAuth | Quick testing |
-
----
-
-## Binary Installation
-
-For production servers using systemd.
-
-### One-Line Installation
-
-```bash
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/install.sh | sudo bash
-```
-
-### Manual Installation
-
-1. Download the latest release from [GitHub Releases](https://github.com/ranxi2001/sub2api/releases)
-2. Extract and copy the binary to `/opt/sub2api/`
-3. Copy `sub2api.service` to `/etc/systemd/system/`
-4. Run:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable sub2api
-   sudo systemctl start sub2api
-   ```
-5. Open the Setup Wizard in your browser to complete configuration
-
-### Commands
-
-```bash
-# Install
-sudo ./install.sh
-
-# Upgrade
-sudo ./install.sh upgrade
-
-# Uninstall
-sudo ./install.sh uninstall
-```
-
-### Service Management
-
-```bash
-# Start the service
-sudo systemctl start sub2api
-
-# Stop the service
-sudo systemctl stop sub2api
-
-# Restart the service
-sudo systemctl restart sub2api
-
-# Check status
-sudo systemctl status sub2api
-
-# View logs
-sudo journalctl -u sub2api -f
-
-# Enable auto-start on boot
-sudo systemctl enable sub2api
-```
-
-### Codex 292 ticket proxy
-
-The Codex ticket harvester can use a local Mihomo sidecar backed by an airport
-subscription. This keeps subscription credentials outside the application
-database and limits the proxy listener to localhost. Run the optional installer
-as root on the same server as Sub2API:
-
-```bash
-sudo MIHOMO_CODEX_SUBSCRIPTION_URL='https://provider.example/subscription' \
-  bash deploy/install-mihomo-codex.sh
-```
-
-For a fresh or versioned binary install, the same environment variable makes
-`install.sh` configure the sidecar automatically after downloading the
-release:
-
-```bash
-sudo MIHOMO_CODEX_SUBSCRIPTION_URL='https://provider.example/subscription' \
-  bash deploy/install.sh install -v v2.7.2
-```
-
-Without the variable, the installer detects an already active sidecar and
-leaves it untouched. It cannot provision an airport subscription on your
-behalf; the subscription URL remains the only required provider input.
-
-The installer downloads the pinned compatible Mihomo release, configures the
-`airport` provider with health checks and a `CODEX-ROTATE` round-robin group,
-and listens on `http://127.0.0.1:3101`. Set the admin setting **292 harvest
-proxy** to that local URL. Mihomo rotates only the ticket-harvest traffic;
-normal account requests continue to use their configured residential proxy.
-
-The subscription URL is written only to `/etc/mihomo-codex/config.yaml`
-(`0640`, `root:mihomo-codex`) and must not be committed or printed in logs.
-
-### Configuration
-
-#### Server Address and Port
-
-During installation, you will be prompted to configure the server listen address and port. These settings are stored in the systemd service file as environment variables.
-
-To change after installation:
-
-1. Edit the systemd service:
-   ```bash
-   sudo systemctl edit sub2api
-   ```
-
-2. Add or modify:
-   ```ini
-   [Service]
-   Environment=SERVER_HOST=0.0.0.0
-   Environment=SERVER_PORT=3000
-   ```
-
-3. Reload and restart:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl restart sub2api
-   ```
-
-#### Gemini OAuth Configuration
-
-If you need to use AI Studio OAuth for Gemini accounts, add the OAuth client credentials to the systemd service file:
-
-1. Edit the service file:
-   ```bash
-   sudo nano /etc/systemd/system/sub2api.service
-   ```
-
-2. Add your OAuth credentials in the `[Service]` section (after the existing `Environment=` lines):
-   ```ini
-   Environment=GEMINI_OAUTH_CLIENT_ID=your-client-id.apps.googleusercontent.com
-   Environment=GEMINI_OAUTH_CLIENT_SECRET=GOCSPX-your-client-secret
-   ```
-
-   如需使用“内置 Gemini CLI OAuth Client”（Code Assist / Google One），还需要注入：
-   ```ini
-   Environment=GEMINI_CLI_OAUTH_CLIENT_SECRET=GOCSPX-your-built-in-secret
-   ```
-
-3. Reload and restart:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl restart sub2api
-   ```
-
-> **Note:** Code Assist OAuth does not require any configuration - it uses the built-in Gemini CLI client.
-> See the [Gemini OAuth Configuration](#gemini-oauth-configuration) section above for detailed setup instructions.
-
-#### Application Configuration
-
-The main config file is at `/etc/sub2api/config.yaml` (created by Setup Wizard).
-
-Login rate limiting can be toggled in **System Settings → Security → Login rate limiting** (enabled by default). Saving applies immediately to admins and users, including password, two-factor, Passkey, and OAuth account-binding sign-ins. Disabling skips both the request counter and the IP failure guard, including existing bans and Redis/Lua failures on these login paths. Other authentication endpoints retain their protection. Existing counters and bans keep their original expiry and apply again if re-enabled before expiry. The setting is stored as `login_rate_limit_enabled` in the database; no `.env` change or restart is required. An older settings client that omits this field preserves the current value.
-
-The independent **System Settings → Security → Registration account limit per IP** switch defaults to enabled (at most two registered accounts per IP, including email and OAuth signups). Administrators can disable it for shared/NAT networks without disabling CAPTCHA, email verification, request throttling or login abuse protection. Saving `registration_ip_limit_enabled` takes effect on the next auth request without a restart. Missing/invalid values and lookup failures retain the quota; older settings clients that omit the field preserve its current value. This uses the existing settings store and requires no schema migration. Existing IP quota rows are never deleted or reset. Signups while disabled do not increment the quota, and re-enabling resumes the previously retained counts rather than backfilling those signups. Disabling the quota can increase signup abuse, so retain other verification controls. Reverting to a binary without this switch restores the original always-on quota.
-
-### Prerequisites
-
-- Linux server (Ubuntu 20.04+, Debian 11+, CentOS 8+, etc.)
-- PostgreSQL 14+
-- Redis 6.0+
-- systemd
-
-### Directory Structure
-
-```
-/opt/sub2api/
-├── sub2api              # Main binary
-├── sub2api.backup       # Backup (after upgrade)
-└── data/                # Runtime data
-
-/etc/sub2api/
-└── config.yaml          # Configuration file
-```
-
----
-
-## Troubleshooting
-
-### Docker
-
-For **local directory version**:
-
-```bash
-# Check container status
-docker compose -f docker-compose.local.yml ps
-
-# View detailed logs
-docker compose -f docker-compose.local.yml logs --tail=100 sub2api
-
-# Check database connection
-docker compose -f docker-compose.local.yml exec postgres pg_isready
-
-# Check Redis connection
-docker compose -f docker-compose.local.yml exec redis redis-cli ping
-
-# Restart all services
-docker compose -f docker-compose.local.yml restart
-
-# Check data directories
-ls -la data/ postgres_data/ redis_data/
-```
-
-For **named volumes version**:
-
-```bash
-# Check container status
-docker compose ps
-
-# View detailed logs
-docker compose logs --tail=100 sub2api
-
-# Check database connection
-docker compose exec postgres pg_isready
-
-# Check Redis connection
-docker compose exec redis redis-cli ping
-
-# Restart all services
-docker compose restart
-```
-
-### Binary Install
-
-```bash
-# Check service status
-sudo systemctl status sub2api
-
-# View recent logs
-sudo journalctl -u sub2api -n 50
-
-# Check config file
-sudo cat /etc/sub2api/config.yaml
-
-# Check PostgreSQL
-sudo systemctl status postgresql
-
-# Check Redis
-sudo systemctl status redis
-```
-
-### Common Issues
-
-1. **Port already in use**: Change `SERVER_PORT` in `.env` or systemd config
-2. **Database connection failed**: Check PostgreSQL is running and credentials are correct
-3. **Redis connection failed**: Check Redis is running and password is correct
-4. **Permission denied**: Ensure proper file ownership for binary install
-
----
-
-## TLS Fingerprint Configuration
-
-Sub2API supports TLS fingerprint simulation to make requests appear as if they come from the official Claude CLI (Node.js client).
-
-> **💡 Tip:** Visit **[tls.sub2api.org](https://tls.sub2api.org/)** to get TLS fingerprint information for different devices and browsers.
-
-### Default Behavior
-
-- Built-in `claude_cli_v2` profile simulates Node.js 20.x + OpenSSL 3.x
-- JA3 Hash: `1a28e69016765d92e3b381168d68922c`
-- JA4: `t13d5911h1_a33745022dd6_1f22a2ca17c4`
-- Profile selection: `accountID % profileCount`
-
-### Configuration
+启动前检查 `.env`，在生成的 Compose 中核对个人镜像来源，并建议使用明确版本：
 
 ```yaml
-gateway:
-  tls_fingerprint:
-    enabled: true  # Global switch
-    profiles:
-      # Simple profile (uses default cipher suites)
-      profile_1:
-        name: "Profile 1"
-
-      # Profile with custom cipher suites (use compact array format)
-      profile_2:
-        name: "Profile 2"
-        cipher_suites: [4866, 4867, 4865, 49199, 49195, 49200, 49196]
-        curves: [29, 23, 24]
-        point_formats: 0
-
-      # Another custom profile
-      profile_3:
-        name: "Profile 3"
-        cipher_suites: [4865, 4866, 4867, 49199, 49200]
-        curves: [29, 23, 24, 25]
+image: ghcr.io/canyanqwq/sub2api:1.0.0
 ```
 
-### Profile Fields
+```bash
+docker compose up -d --no-build
+docker compose ps
+```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `name` | string | Display name (required) |
-| `cipher_suites` | []uint16 | Cipher suites in decimal. Empty = default |
-| `curves` | []uint16 | Elliptic curves in decimal. Empty = default |
-| `point_formats` | []uint8 | EC point formats. Empty = default |
+默认可通过 `http://localhost:8080` 访问；端口以实际配置为准。生产入口的域名、HTTPS 和反向代理按自己的部署要求另行设置，数据库和 Redis 不应因部署应用而对公网开放。
 
-### Common Values Reference
+如果选择手动准备文件，必须从个人仓库取得相匹配的模板；`docker-compose.local.yml` 使用本地目录，`docker-compose.yml` 使用命名卷。两种持久化方式不要在已有站点上未经迁移就互换。
 
-**Cipher Suites (TLS 1.3):** `4865` (AES_128_GCM), `4866` (AES_256_GCM), `4867` (CHACHA20)
+## 已有 Docker 站点更新
 
-**Cipher Suites (TLS 1.2):** `49195`, `49196`, `49199`, `49200` (ECDHE variants)
+完成前面的备份和兼容性检查后，仅将应用的 `image` 改为已发布的个人新版本，例如：
 
-**Curves:** `29` (X25519), `23` (P-256), `24` (P-384), `25` (P-521)
+```yaml
+image: ghcr.io/canyanqwq/sub2api:1.0.1
+```
 
-## 独立数据库迁移
+在原部署目录使用原 Compose 文件，仅更新应用服务：
 
-多节点可由单个部署 job 执行 `-migrate-only`，业务节点以 `database.migration_mode=validate` 启动。默认 `apply` 保持兼容。只读检查、退出码和 Compose 示例见 [数据库迁移说明](../docs/DATABASE_MIGRATIONS.md)。
+```bash
+docker compose pull sub2api
+docker compose up -d --no-deps --no-build sub2api
+docker compose ps sub2api
+curl -f http://localhost:8080/health
+```
+
+上例假设文件是默认的 `docker-compose.yml`、服务名为 `sub2api`、端口为 `8080`。实际文件名不同时，为命令指定正确的 `-f` 文件；服务名和端口也应按原部署调整。不要覆盖自己的数据库、Redis、网络与资源设置，不要无故重建其他服务。
+
+### 后台左上角一键更新
+
+本分支的后台检查更新、历史回滚及重新登录辅助运行时下载跟随个人仓库的 Release。完整 Release 同时包含程序压缩包、`checksums.txt` 和镜像；发布源码提交本身不等于站点已有新版本。
+
+管理员可在后台左上角版本入口检查并安装个人正式版本，按页面提示完成重启和验收。这条路径替换运行程序，**不会同步修改 Compose 的镜像标签**。
+
+例如容器内已更新到 `1.0.1`，但部署文件仍指向 `1.0.0` 镜像，之后重建容器就会重新使用 `1.0.0`。Docker 站点应同时维护正确的镜像版本记录，避免误回退。
+
+## 二进制安装与更新
+
+二进制方式需要自行准备隔离且安全配置的 PostgreSQL、Redis 与持久化目录。安装助手从个人 Release 下载已经编译的程序和校验文件，不应在生产服务器编译源码。
+
+全新 Linux 环境可先下载并阅读个人安装助手，再明确执行安装：
+
+```bash
+curl -fL https://raw.githubusercontent.com/CanYanQwQ/sub2api/production/deploy/install.sh -o install.sh
+less install.sh
+sudo bash install.sh install --version v1.0.0
+```
+
+按助手及首次设置页面填写自己的配置，不使用公开的默认密码，不把真实连接信息提交 Git。默认 systemd 服务参考 [sub2api.service](sub2api.service)，实际安装路径、账号和监听端口以自己的配置为准。
+
+已有二进制部署在备份和兼容性检查后，可使用后台一键更新；如果使用已核对来源的安装助手，应明确执行升级命令，而不是重新初始化：
+
+```bash
+sudo bash install.sh upgrade --version v1.0.1
+```
+
+手工下载时，从个人 Release 选择准确系统与架构的程序压缩包，核对 `checksums.txt` 后再按既有服务方式替换、重启。不要混用上游同名版本或不同提交的辅助文件。
+
+## 验收与回退
+
+健康检查通过只说明服务可响应。还应验证登录、模型广场 V2、账号添加/编辑、reasoning ID 开关、API 请求、计费及错误记录，并确认数据库/Redis 隔离与数据仍正常。
+
+异常时停止更新其他站点，保留错误证据。程序回滚或旧镜像不会自动回滚数据库迁移，必须先确认兼容性；恢复数据应使用已验证的备份恢复方案，不临时试验删除命令。
+
+## 保留的专项技术参考
+
+本指南是个人版的主要安装和更新入口。以下文档保留上游技术细节，涉及仓库地址或发布来源时仍以本个人指南为准：
+
+| 场景 | 参考 |
+| --- | --- |
+| 反向代理与可信客户端 IP | [Docker 可信代理](../docs/docker-trusted-proxies.md)、[网页认证 IP 防护](AUTH_IP_GUARD.md)、[边缘安全](EDGE_SECURITY.md) |
+| 受管重新登录辅助进程 | [受管 Worker](MANAGED_WORKER.md) |
+| 多节点流量与升级验收 | [多机部署](traffic/README.md) |
+| 可选 Kubernetes / K3s | [上游技术参考](kubernetes/README.md)，不是本个人版的默认部署教程 |
+| 可选 Apple container | [上游技术参考](APPLE_CONTAINER.md) |
+| 历史迁移与并发槽位 TTL 边界 | [本分支基线对应的上游部署说明](https://github.com/ranxi2001/sub2api/blob/fd19f633053d818341842a691b4704ce0760a318/deploy/README.md)，仅核对技术边界，不照用其中的旧仓库安装地址 |
+
+环境选项见 [.env.example](.env.example)，配置结构见 [config.example.yaml](config.example.yaml)。示例仅作模板，真实配置和数据始终留在私有运行环境。

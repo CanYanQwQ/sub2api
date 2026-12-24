@@ -90,7 +90,7 @@ Secret 的 config.yaml 使用 subPath，更新后需要重建 Pod。PVC 用于�
 ```bash
 python3 deploy/kubernetes/render.py \
   --namespace sub2api \
-  --image ghcr.io/ranxi2001/sub2api@sha256:替换为实际64位镜像摘要 \
+  --image ghcr.io/canyanqwq/sub2api@sha256:替换为实际64位镜像摘要 \
   --replicas 0 > /secure/sub2api/gateway-staged.yaml
 ```
 

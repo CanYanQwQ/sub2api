@@ -95,6 +95,7 @@ assert_unsafe_invocation_rejected url-option -s --url \
 
 # Every installer release API request must use the scoped helper.
 test "$(grep -c 'github_api_curl .*https://api.github.com/' "$ROOT_DIR/deploy/install.sh")" -eq 3
+grep -Fq 'GITHUB_REPO="${SUB2API_GITHUB_REPO:-CanYanQwQ/sub2api}"' "$ROOT_DIR/deploy/install.sh"
 
 # Asset and checksum downloads must continue to call curl directly.
 grep -Fq 'curl -sL "$download_url"' "$ROOT_DIR/deploy/install.sh"

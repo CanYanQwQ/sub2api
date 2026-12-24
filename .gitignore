@@ -281,6 +281,8 @@ tools/local-worker/
 !docs/upstream-baseline.md
 
 # Private deployment data and credentials; tracked fixtures remain tracked.
+__pycache__/
+*.py[cod]
 /data/
 /logs/
 /backups/
