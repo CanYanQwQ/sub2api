@@ -1079,6 +1079,9 @@ export default {
         copilotSDKDesc: 'Preserve native Codex tools and cancel SDK turns on disconnect. Use a dedicated group with one sidecar account; Base URL and API Key belong to the sidecar.',
         oauthPassthroughDesc:
           'When enabled, this OpenAI account uses automatic passthrough: the gateway forwards request/response as-is and only swaps auth, while keeping billing/concurrency/audit and necessary safety filtering.',
+        preserveReasoningIDs: 'Preserve reasoning IDs (compatible upstreams)',
+        preserveReasoningIDsDesc:
+          'Keep historical reasoning IDs to preserve prefix-cache continuity on compatible upstreams. Applies only to non-official OpenAI API Key accounts.',
         passthroughModelFilter: 'Filter passthrough accounts by model',
         passthroughModelFilterDesc:
           'Use the account model whitelist and mapping source names to select this account. Mapping targets do not rename passthrough requests. An empty list allows all models. Disabled by default.',

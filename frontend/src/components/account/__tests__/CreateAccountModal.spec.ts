@@ -1212,6 +1212,28 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
+  it.each([false, true])('creates an OpenAI API key account with reasoning ID preservation enabled: %s', async (enabled) => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('reasoning relay')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('synthetic-key')
+    const toggle = wrapper.get('[data-testid="create-openai-preserve-reasoning-ids-toggle"]')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.text()).toContain('admin.accounts.openai.preserveReasoningIDsDesc')
+    if (enabled) await toggle.trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const extra = createAccountMock.mock.calls[0]?.[0].extra
+    if (enabled) {
+      expect(extra.openai_preserve_reasoning_ids).toBe(true)
+    } else {
+      expect(extra).not.toHaveProperty('openai_preserve_reasoning_ids')
+    }
+    wrapper.unmount()
+  })
+
   it('sets month and year expiry presets without submitting the account form', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-01-31T12:34:00'))

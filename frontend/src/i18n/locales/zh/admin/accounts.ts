@@ -1203,6 +1203,9 @@ export default {
         copilotSDKDesc: '保留 Codex 原生工具结构，断连时取消 SDK 回合。请使用仅含一个 sidecar 账号的独立分组；Base URL 和 API Key 填适配服务地址及密钥。',
         oauthPassthroughDesc:
           '开启后，该 OpenAI 账号将自动透传请求与响应，仅替换认证并保留计费/并发/审计及必要安全过滤；如遇兼容性问题可随时关闭回滚。',
+        preserveReasoningIDs: '保留推理 ID（兼容上游）',
+        preserveReasoningIDsDesc:
+          '保留历史 reasoning 的 ID，避免兼容上游的前缀缓存失效；仅非官方 OpenAI API Key 生效。',
         passthroughModelFilter: '透传时按账号模型筛选',
         passthroughModelFilterDesc:
           '使用账号模型白名单与映射的来源模型名筛选候选账号，映射目标不会改写透传请求的模型名。列表为空时允许所有模型。默认关闭。',

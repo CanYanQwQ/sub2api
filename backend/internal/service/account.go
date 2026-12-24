@@ -152,6 +152,8 @@ const openAIEndpointCapabilitiesCredentialKey = "openai_capabilities"
 // absent/null value uses provider observations.
 const GrokMediaEligibleExtraKey = "grok_media_eligible"
 
+const OpenAIPreserveReasoningIDsExtraKey = "openai_preserve_reasoning_ids"
+
 const (
 	OpenAIAuthModePersonalAccessToken = "personalAccessToken"
 	openAIAuthModeCredentialKey       = "auth_mode"
@@ -2672,6 +2674,14 @@ func (a *Account) IsOveragesEnabled() bool {
 		}
 	}
 	return false
+}
+
+func (a *Account) PreserveOpenAIReasoningIDs() bool {
+	if a == nil || !a.IsOpenAIApiKey() || !a.getExtraBool(OpenAIPreserveReasoningIDsExtraKey) {
+		return false
+	}
+	baseURL := strings.TrimSpace(a.GetOpenAIBaseURL())
+	return baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL)
 }
 
 // IsOpenAIPassthroughEnabled 返回 OpenAI 账号是否启用"自动透传（仅替换认证）"。

@@ -3583,6 +3583,23 @@
         </label>
       </div>
 
+      <div
+        v-if="form.platform === 'openai' && accountCategory === 'apikey'"
+        class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.preserveReasoningIDs') }}</label>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.openai.preserveReasoningIDsDesc') }}
+          </p>
+        </div>
+        <Toggle
+          v-model="openaiPreserveReasoningIDsEnabled"
+          data-testid="create-openai-preserve-reasoning-ids-toggle"
+          :aria-label="t('admin.accounts.openai.preserveReasoningIDs')"
+        />
+      </div>
+
       <OpenAIRequestTimezoneField v-if="form.platform === 'openai'" v-model="openAIRequestTimezone" />
       <ExtraImageModelsField
         v-if="form.platform === 'openai' && form.type === 'apikey'"
@@ -5432,6 +5449,7 @@ const extraImageModels = ref('')
 const extraImageModelPrefixes = ref('')
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
+const openaiPreserveReasoningIDsEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
 const openAILongContextBillingEnabled = ref(false)
@@ -6016,6 +6034,7 @@ watch(
       copilotSDKEnabled.value = false
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
+      openaiPreserveReasoningIDsEnabled.value = false
       openaiFlattenNamespacesEnabled.value = false
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
       openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
@@ -6610,6 +6629,7 @@ const resetForm = () => {
   copilotSDKEnabled.value = false
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
+  openaiPreserveReasoningIDsEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
   openAILongContextBillingEnabled.value = false
   openAILongContextBillingTouched.value = false
@@ -6751,6 +6771,11 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     extra.openai_passthrough_model_filter = true
   } else {
     delete extra.openai_passthrough_model_filter
+  }
+  if (form.platform === 'openai' && form.type === 'apikey' && openaiPreserveReasoningIDsEnabled.value) {
+    extra.openai_preserve_reasoning_ids = true
+  } else {
+    delete extra.openai_preserve_reasoning_ids
   }
   // 缺省即保留 namespace，不写空值，避免 extra 里堆积默认项
   if (form.type === 'oauth' && openaiFlattenNamespacesEnabled.value) {

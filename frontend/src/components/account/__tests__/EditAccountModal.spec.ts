@@ -1517,6 +1517,52 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it.each([false, true])('saves reasoning ID preservation enabled: %s without dropping unrelated extra', async (enabled) => {
+    const account = buildAccount()
+    account.extra = { openai_preserve_reasoning_ids: true, unrelated_setting: 'keep' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+
+    const toggle = wrapper.get('[data-testid="edit-openai-preserve-reasoning-ids-toggle"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('admin.accounts.openai.preserveReasoningIDsDesc')
+    if (!enabled) await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const extra = updateAccountMock.mock.calls[0]?.[1].extra
+    expect(extra.unrelated_setting).toBe('keep')
+    if (enabled) {
+      expect(extra.openai_preserve_reasoning_ids).toBe(true)
+    } else {
+      expect(extra).not.toHaveProperty('openai_preserve_reasoning_ids')
+    }
+    wrapper.unmount()
+  })
+
+  it('resets reasoning ID preservation when loading an account without the option', async () => {
+    const account = buildAccount()
+    account.extra = { openai_preserve_reasoning_ids: true }
+    const wrapper = mountModal(account)
+    expect(wrapper.get('[data-testid="edit-openai-preserve-reasoning-ids-toggle"]').attributes('aria-checked')).toBe('true')
+
+    const nextAccount = { ...buildAccount(), id: 2 }
+    await wrapper.setProps({ account: nextAccount })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="edit-openai-preserve-reasoning-ids-toggle"]').attributes('aria-checked')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('hides reasoning ID preservation for OAuth accounts', () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.extra = { openai_preserve_reasoning_ids: true }
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="edit-openai-preserve-reasoning-ids-toggle"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('uses the edited platform when enabling passthrough model filtering', async () => {
     const account = { ...buildAccount(), platform: 'anthropic' }
     updateAccountMock.mockReset().mockResolvedValue({ ...account, platform: 'openai' })

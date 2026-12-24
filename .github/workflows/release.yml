@@ -10,11 +10,6 @@ on:
         description: 'Tag to release (or a branch/ref for dry run)'
         required: true
         type: string
-      simple_release:
-        description: 'Simple release: only x86_64 GHCR image, skip other artifacts'
-        required: false
-        type: boolean
-        default: false
       notify_release:
         description: 'Send the release announcement to Telegram (explicit opt-in)'
         required: false
@@ -39,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  SIMPLE_RELEASE: ${{ inputs.simple_release == true || vars.SIMPLE_RELEASE == 'true' }}
+  SIMPLE_RELEASE: 'false'
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
 jobs:
@@ -95,6 +90,31 @@ jobs:
           path: backend/cmd/server/VERSION
           retention-days: 1
 
+  validate-customization:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r .github/release-tools/requirements-release.txt
+      - name: Test release packaging and updater assets
+        run: python .github/release-tools/test_release_matrix.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Test account-scoped reasoning ID compatibility
+        working-directory: backend
+        run: go test -p 2 ./internal/service -run '^Test(PreserveOpenAIReasoningIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayForAccountPreservesOnlyIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedPreservesIDs|NormalizeOpenAIReasoningIDPreservationHTTPProtected|OpenAIResponsesCompatibilityReasoningIDPreservation|UpdateService.*)$' -count=1
+      - name: Test scheduler snapshot compatibility
+        working-directory: backend
+        run: go test -p 2 ./internal/repository -run '^TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn$' -count=1
+
   build-frontend:
     needs: prepare
     runs-on: ubuntu-latest
@@ -114,6 +134,9 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
+      - name: Test account reasoning ID controls
+        working-directory: frontend
+        run: pnpm exec vitest run src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts -t 'reasoning ID preservation'
       - run: pnpm run build
         working-directory: frontend
       - uses: actions/upload-artifact@v7
@@ -235,7 +258,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [prepare, build-binaries, build-reauth-runtime]
+    needs: [prepare, validate-customization, build-binaries, build-reauth-runtime]
     runs-on: ubuntu-latest
     permissions:
       contents: write

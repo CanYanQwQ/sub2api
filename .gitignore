@@ -51,10 +51,13 @@ pnpm-debug.log*
 # 环境配置
 # ===================
 .env
+.env.*
 .env.local
 .env.*.local
 *.env
 !.env.example
+!.env.*.example
+!*.env.example
 docker-compose.override.yml
 
 # ===================
@@ -272,3 +275,40 @@ tools/local-worker/
 !docs/gemini-upstream-protocols.md
 !docs/email-code-protection.md
 !docs/pricing/
+
+# Public personal-maintenance documentation.
+!docs/personal-maintenance.md
+!docs/upstream-baseline.md
+
+# Private deployment data and credentials; tracked fixtures remain tracked.
+/data/
+/logs/
+/backups/
+/backup/
+/runtime/
+/runtime-backups/
+/postgres_data/
+/redis_data/
+/deploy/data/
+/deploy/logs/
+/deploy/backups/
+/deploy/backup/
+/deploy/runtime/
+/deploy/postgres_data/
+/deploy/redis_data/
+/secrets/
+/.ssh/
+**/id_rsa
+**/id_ed25519
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.sql.gz
+**/*.sql.zst
+**/*.backup
+**/*.bak.*
+**/account-*.before.json
+**/accounts-export*.json
+**/request-captures/

@@ -2505,6 +2505,23 @@
         </label>
       </div>
 
+      <div
+        v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'apikey'"
+        class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.preserveReasoningIDs') }}</label>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.openai.preserveReasoningIDsDesc') }}
+          </p>
+        </div>
+        <Toggle
+          v-model="openaiPreserveReasoningIDsEnabled"
+          data-testid="edit-openai-preserve-reasoning-ids-toggle"
+          :aria-label="t('admin.accounts.openai.preserveReasoningIDs')"
+        />
+      </div>
+
       <OpenAIRequestTimezoneField v-if="editingAccount?.platform === 'openai'" v-model="openAIRequestTimezone" />
       <ExtraImageModelsField
         v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'apikey'"
@@ -5052,6 +5069,7 @@ const extraImageModels = ref('')
 const extraImageModelPrefixes = ref('')
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
+const openaiPreserveReasoningIDsEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
 const openAILongContextBillingEnabled = ref(false)
@@ -5704,6 +5722,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   extraImageModelPrefixes.value = ''
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
+  openaiPreserveReasoningIDsEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
   openAILongContextBillingEnabled.value = false
   openAIResponseTierBillingEnabled.value = false
@@ -5772,6 +5791,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     extraImageModelPrefixes.value = readExtraImageModels(extra?.extra_image_model_prefixes)
     openaiPassthroughEnabled.value = extra?.openai_passthrough === true || extra?.openai_oauth_passthrough === true
     openaiPassthroughModelFilterEnabled.value = extra?.openai_passthrough_model_filter === true
+    openaiPreserveReasoningIDsEnabled.value =
+      newAccount.type === 'apikey' && extra?.openai_preserve_reasoning_ids === true
     openaiFlattenNamespacesEnabled.value =
       newAccount.type === 'oauth' && extra?.openai_responses_flatten_namespaces === true
     const longContextBillingValue = extra?.openai_long_context_billing_enabled
@@ -7723,6 +7744,11 @@ const handleSubmit = async () => {
         newExtra.openai_passthrough_model_filter = true
       } else {
         delete newExtra.openai_passthrough_model_filter
+      }
+      if (editingAccount.value.type === 'apikey' && openaiPreserveReasoningIDsEnabled.value) {
+        newExtra.openai_preserve_reasoning_ids = true
+      } else {
+        delete newExtra.openai_preserve_reasoning_ids
       }
       // 缺省即保留 namespace，不写空值，避免 extra 里堆积默认项
       if (editingAccount.value.type === 'oauth' && openaiFlattenNamespacesEnabled.value) {

@@ -139,6 +139,13 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtected(body []byte, knownS
 	return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, knownStoreFalse)
 }
 
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtectedForAccount(body []byte, knownStoreFalse bool, account *Account, protected bool) ([]byte, bool, error) {
+	if protected {
+		return body, false, nil
+	}
+	return normalizeOpenAIAPIKeyStoreFalseReasoningReplayForAccount(body, knownStoreFalse, account)
+}
+
 // The allowlist is internal and fixed. Never attach bodies, ciphertext, item
 // digests, route URLs or credentials, including in unexpected-stage fallback.
 func openAIAgentRecoveryRefusal(ctx context.Context, stage string) error {

@@ -247,6 +247,41 @@ class ReleaseMatrixTest(unittest.TestCase):
         step = next(step for step in workflow['jobs']['release']['steps'] if step.get('name') == 'Send Telegram Notification')
         self.assertIn('inputs.notify_release == true', step['if'])
 
+    def test_personal_releases_always_publish_updater_assets(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        trigger = workflow.get('on', workflow.get(True))
+        self.assertNotIn('simple_release', trigger['workflow_dispatch']['inputs'])
+        self.assertEqual(workflow['env']['SIMPLE_RELEASE'], 'false')
+        self.assertEqual(release.archive_name('1.0.0', {'goos': 'linux', 'goarch': 'amd64'}),
+                         'sub2api_1.0.0_linux_amd64.tar.gz')
+        release.generate_config(argparse.Namespace(mode='publish', simple=False, output='publisher.yaml'))
+        config = yaml.safe_load(Path('publisher.yaml').read_text())
+        self.assertFalse(config['release'].get('skip_upload', False))
+        self.assertEqual(config['checksum']['name_template'], 'checksums.txt')
+        self.assertEqual(config['checksum']['algorithm'], 'sha256')
+        self.assertTrue(config['release']['extra_files'])
+
+    def test_customization_tests_gate_publication(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        jobs = workflow['jobs']
+        self.assertIn('validate-customization', jobs['release']['needs'])
+        self.assertEqual(jobs['validate-customization']['needs'], 'prepare')
+        commands = '\n'.join(step.get('run', '') for step in jobs['validate-customization']['steps'])
+        self.assertIn('python .github/release-tools/test_release_matrix.py', commands)
+        self.assertIn('Test(PreserveOpenAIReasoningIDs|', commands)
+        self.assertIn('|UpdateService.*)$', commands)
+        self.assertIn('TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn', commands)
+        frontend_step = next(step for step in jobs['build-frontend']['steps']
+                             if step.get('name') == 'Test account reasoning ID controls')
+        self.assertIn('CreateAccountModal.spec.ts', frontend_step['run'])
+        self.assertIn('EditAccountModal.spec.ts', frontend_step['run'])
+        self.assertIn("-t 'reasoning ID preservation'", frontend_step['run'])
+
+    def test_personal_images_keep_the_repository_source_label(self):
+        for name in ('Dockerfile', 'Dockerfile.goreleaser'):
+            source = (ROOT / name).read_text()
+            self.assertIn('org.opencontainers.image.source="https://github.com/CanYanQwQ/sub2api"', source)
+
 
 if __name__ == '__main__':
     unittest.main()

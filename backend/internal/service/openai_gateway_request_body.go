@@ -926,7 +926,20 @@ func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input 
 	return normalized, true, nil
 }
 
+type openAIReasoningReplayOptions struct {
+	PreserveIDs bool
+}
+
 func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse bool) ([]byte, bool, error) {
+	return normalizeOpenAIAPIKeyStoreFalseReasoningReplayWithOptions(body, knownStoreFalse, openAIReasoningReplayOptions{})
+}
+
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplayForAccount(body []byte, knownStoreFalse bool, account *Account) ([]byte, bool, error) {
+	preserveIDs := !knownStoreFalse && account != nil && account.PreserveOpenAIReasoningIDs()
+	return normalizeOpenAIAPIKeyStoreFalseReasoningReplayWithOptions(body, knownStoreFalse, openAIReasoningReplayOptions{PreserveIDs: preserveIDs})
+}
+
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplayWithOptions(body []byte, knownStoreFalse bool, opts openAIReasoningReplayOptions) ([]byte, bool, error) {
 	if !knownStoreFalse && gjson.GetBytes(body, "store").Type != gjson.False {
 		return body, false, nil
 	}
@@ -936,7 +949,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 		return body, false, nil
 	}
 	if !root.IsObject() || !gjson.ValidBytes(body) || !utf8.Valid(body) || hasDuplicateJSONObjectKeys(root) {
-		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, knownStoreFalse)
+		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedWithOptions(body, knownStoreFalse, opts)
 	}
 
 	// Only reasoning metadata needs decoding. Keep large image/tool results as
@@ -962,7 +975,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 			changed = true
 			return true
 		}
-		stripID := typ == "reasoning" && strings.HasPrefix(id, "rs_")
+		stripID := !opts.PreserveIDs && typ == "reasoning" && strings.HasPrefix(id, "rs_")
 		addSummary := typ == "reasoning" && item.Get("summary").Type == gjson.Null
 		stripCallID := shouldStripOpenAIResponsesNonPairCallID(typ) && item.Get("call_id").Exists()
 		if !stripID && !addSummary && !stripCallID {
@@ -993,7 +1006,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 		return true
 	})
 	if fallback {
-		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, knownStoreFalse)
+		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedWithOptions(body, knownStoreFalse, opts)
 	}
 	if itemErr != nil {
 		return body, false, fmt.Errorf("normalize API-key store=false reasoning replay: %w", itemErr)
@@ -1006,6 +1019,10 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 
 // Preserve the decoder's handling of unusual or duplicate-key input objects.
 func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body []byte, knownStoreFalse bool) ([]byte, bool, error) {
+	return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedWithOptions(body, knownStoreFalse, openAIReasoningReplayOptions{})
+}
+
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedWithOptions(body []byte, knownStoreFalse bool, opts openAIReasoningReplayOptions) ([]byte, bool, error) {
 	if !knownStoreFalse && gjson.GetBytes(body, "store").Type != gjson.False {
 		return body, false, nil
 	}
@@ -1039,7 +1056,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body []byte, knownSto
 				changed = true
 				continue
 			}
-			if strings.HasPrefix(id, "rs_") {
+			if !opts.PreserveIDs && strings.HasPrefix(id, "rs_") {
 				delete(item, "id")
 				changed = true
 			}
@@ -1979,7 +1996,7 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 			changed = true
 		}
 		if !opts.PreserveInput {
-			if next, normalizedReasoning, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(normalized, false); err != nil {
+			if next, normalizedReasoning, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplayWithOptions(normalized, false, openAIReasoningReplayOptions{PreserveIDs: !opts.Compact && account.PreserveOpenAIReasoningIDs()}); err != nil {
 				return body, false, err
 			} else if normalizedReasoning {
 				normalized = next
