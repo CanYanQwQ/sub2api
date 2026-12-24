@@ -271,6 +271,7 @@ class ReleaseMatrixTest(unittest.TestCase):
         self.assertIn('Test(PreserveOpenAIReasoningIDs|', commands)
         self.assertIn('|UpdateService.*)$', commands)
         self.assertIn('TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn', commands)
+        self.assertIn('TestUpdateCacheUsesOwnerNamespace', commands)
         frontend_step = next(step for step in jobs['build-frontend']['steps']
                              if step.get('name') == 'Test account reasoning ID controls')
         self.assertIn('CreateAccountModal.spec.ts', frontend_step['run'])

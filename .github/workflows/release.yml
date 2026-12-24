@@ -114,6 +114,9 @@ jobs:
       - name: Test scheduler snapshot compatibility
         working-directory: backend
         run: go test -p 2 ./internal/repository -run '^TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn$' -count=1
+      - name: Test owner-scoped release cache
+        working-directory: backend
+        run: go test -p 2 ./internal/repository -run '^TestUpdateCacheUsesOwnerNamespace$' -count=1
 
   build-frontend:
     needs: prepare

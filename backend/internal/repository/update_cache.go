@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const updateCacheKey = "update:latest"
+const updateCacheKey = "update:canyanqwq:sub2api:latest"
 
 type updateCache struct {
 	rdb *redis.Client
