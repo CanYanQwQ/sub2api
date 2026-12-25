@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,8 @@ func rechargeLeaderboardPostgres(t *testing.T) (*PaymentService, *sql.DB) {
 	require.NoError(t, err)
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, database)))
 	t.Cleanup(func() { _ = client.Close() })
-	_, err = database.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,username TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',deleted_at TIMESTAMPTZ,subsite_id BIGINT,balance NUMERIC NOT NULL DEFAULT 0);
+	_, err = database.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,username TEXT NOT NULL,email TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',deleted_at TIMESTAMPTZ,subsite_id BIGINT,balance NUMERIC NOT NULL DEFAULT 0);
+CREATE TABLE user_avatars(user_id BIGINT PRIMARY KEY,url TEXT NOT NULL);
 CREATE TABLE payment_orders(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL,order_type TEXT NOT NULL,status TEXT NOT NULL,amount NUMERIC(20,2) NOT NULL,pay_amount NUMERIC(20,2) NOT NULL,bonus_amount NUMERIC(20,2) NOT NULL DEFAULT 0,refund_amount NUMERIC(20,2) NOT NULL DEFAULT 0,paid_at TIMESTAMPTZ,completed_at TIMESTAMPTZ,provider_snapshot JSONB);
 CREATE TABLE redeem_codes(code TEXT,user_id BIGINT,type TEXT,value NUMERIC);`)
 	require.NoError(t, err)
@@ -108,19 +110,19 @@ INSERT INTO redeem_codes(code,user_id,type,value) VALUES('MANUAL-ONLY',1,'admin_
 	require.Equal(t, "CNY", root.Boards[0].Currency)
 	require.Len(t, root.Boards[0].Entries, rechargeLeaderboardLimit)
 	require.Equal(t, []RechargeLeaderboardEntry{
-		{Rank: 1, DisplayName: "B***", Amount: "115.50"},
-		{Rank: 2, DisplayName: "A***", Amount: "110.00"},
-		{Rank: 3, DisplayName: "C***", Amount: "44.00"},
-		{Rank: 4, DisplayName: "用户***", Amount: "30.00"},
+		{Rank: 1, DisplayName: "Bob Private", Amount: "115.50"},
+		{Rank: 2, DisplayName: "Alice Private", Amount: "110.00"},
+		{Rank: 3, DisplayName: "Carol Private", Amount: "44.00"},
+		{Rank: 4, DisplayName: "se***t@example.com", Amount: "30.00"},
 	}, root.Boards[0].Entries[:4])
-	require.Equal(t, RechargeLeaderboardBoard{Currency: "JPY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "A***", Amount: "50"}}}, root.Boards[1])
-	require.Equal(t, RechargeLeaderboardBoard{Currency: "KWD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "A***", Amount: "0.667"}}}, root.Boards[2])
-	require.Equal(t, []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "A***", Amount: "100.00"}, {Rank: 2, DisplayName: "B***", Amount: "90.00"}}, root.Boards[3].Entries)
+	require.Equal(t, RechargeLeaderboardBoard{Currency: "JPY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Alice Private", Amount: "50"}}}, root.Boards[1])
+	require.Equal(t, RechargeLeaderboardBoard{Currency: "KWD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Alice Private", Amount: "0.667"}}}, root.Boards[2])
+	require.Equal(t, []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Alice Private", Amount: "100.00"}, {Rank: 2, DisplayName: "Bob Private", Amount: "90.00"}}, root.Boards[3].Entries)
 
 	tenant := WithSubsiteTenant(context.Background(), &Subsite{ID: 7, Status: StatusActive})
 	separate, err := svc.GetRechargeLeaderboard(tenant)
 	require.NoError(t, err)
-	require.Equal(t, []RechargeLeaderboardBoard{{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "T***", Amount: "99999.00"}}}}, separate.Boards)
+	require.Equal(t, []RechargeLeaderboardBoard{{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Tenant Seven", Amount: "99999.00"}}}}, separate.Boards)
 	empty, err := svc.GetRechargeLeaderboard(WithSubsiteTenant(context.Background(), &Subsite{ID: 8, Status: StatusActive}))
 	require.NoError(t, err)
 	require.Empty(t, empty.Boards)
@@ -198,8 +200,34 @@ func TestRechargeLeaderboardPostgresCurrencySnapshotFallback(t *testing.T) {
 	result, err := svc.GetRechargeLeaderboard(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []RechargeLeaderboardBoard{
-		{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "E***", Amount: "6.00"}}},
-		{Currency: "USD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "E***", Amount: "1.00"}}},
-		{Currency: "USDT", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "E***", Amount: "1.00"}}},
+		{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Example", Amount: "6.00"}}},
+		{Currency: "USD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Example", Amount: "1.00"}}},
+		{Currency: "USDT", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Example", Amount: "1.00"}}},
 	}, result.Boards)
+}
+
+func TestRechargeLeaderboardPostgresPublicProfile(t *testing.T) {
+	svc, database := rechargeLeaderboardPostgres(t)
+	_, err := database.Exec(`INSERT INTO users(id,username,email) VALUES(1,'Example User','example12345@example.com');
+INSERT INTO payment_orders(user_id,order_type,status,amount,pay_amount,paid_at,completed_at,provider_snapshot)
+VALUES(1,'balance','COMPLETED',20,20,NOW(),NOW(),'{"currency":"CNY"}');`)
+	require.NoError(t, err)
+	_, err = database.Exec("INSERT INTO user_avatars(user_id,url) VALUES(1,$1)", leaderboardTestPNG)
+	require.NoError(t, err)
+	result, err := svc.GetRechargeLeaderboard(context.Background())
+	require.NoError(t, err)
+	require.Len(t, result.Boards, 1)
+	entry := result.Boards[0].Entries[0]
+	require.Equal(t, "Example User", entry.DisplayName)
+	require.Equal(t, "exa***45@example.com", entry.EmailHint)
+	token := strings.TrimPrefix(entry.AvatarURL, "/api/v1/payment/recharge-leaderboard/avatars/")
+	require.Len(t, token, 32)
+	data, contentType, err := svc.GetRechargeLeaderboardAvatar(context.Background(), token)
+	require.NoError(t, err)
+	require.Equal(t, "image/png", contentType)
+	require.NotEmpty(t, data)
+	_, err = database.Exec("UPDATE users SET status='disabled' WHERE id=1")
+	require.NoError(t, err)
+	_, _, err = svc.GetRechargeLeaderboardAvatar(context.Background(), token)
+	require.ErrorIs(t, err, ErrRechargeLeaderboardAvatarNotFound)
 }

@@ -34,17 +34,17 @@ func TestRechargeLeaderboardSafeResponseAndTenantCache(t *testing.T) {
 	statuses := pq.Array([]string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefunding, OrderStatusRefundPending, OrderStatusPartiallyRefunded, OrderStatusRefundFailed})
 	mock.ExpectQuery(regexp.QuoteMeta(rechargeLeaderboardSQL)).WithArgs(payment.OrderTypeBalance, statuses, nil,
 		payment.DefaultPaymentCurrency, string(precision), rechargeLeaderboardLimit, OrderStatusPartiallyRefunded, rechargeLeaderboardCurrencyLimit).
-		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "username", "amount"}).
-			AddRow("CNY", 1, "Alice Private", "123456789012345678.90").AddRow("USD", 1, "private@example.com", "99.5"))
+		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "user_id", "username", "email", "avatar_url", "amount"}).
+			AddRow("CNY", 1, 1, "Alice Public", "alice12345@example.com", nil, "123456789012345678.90").AddRow("USD", 1, 2, "private@example.com", "private@example.com", nil, "99.5"))
 	first, err := svc.GetRechargeLeaderboard(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []RechargeLeaderboardBoard{
-		{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "A***", Amount: "123456789012345678.90"}}},
-		{Currency: "USD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "用户***", Amount: "99.50"}}},
+		{Currency: "CNY", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "Alice Public", EmailHint: "ali***45@example.com", Amount: "123456789012345678.90"}}},
+		{Currency: "USD", Entries: []RechargeLeaderboardEntry{{Rank: 1, DisplayName: "pr***e@example.com", EmailHint: "pr***e@example.com", Amount: "99.50"}}},
 	}, first.Boards)
 	raw, err := json.Marshal(first)
 	require.NoError(t, err)
-	for _, forbidden := range []string{"Alice Private", "private@example.com", "user_id", "email", "order_id", "avatar"} {
+	for _, forbidden := range []string{"alice12345@example.com", "private@example.com", "user_id", "order_id", "avatarUsers"} {
 		require.NotContains(t, string(raw), forbidden)
 	}
 	first.Boards[0].Entries[0].Amount = "0"
@@ -54,7 +54,7 @@ func TestRechargeLeaderboardSafeResponseAndTenantCache(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(rechargeLeaderboardSQL)).WithArgs(payment.OrderTypeBalance, statuses, int64(7),
 		payment.DefaultPaymentCurrency, string(precision), rechargeLeaderboardLimit, OrderStatusPartiallyRefunded, rechargeLeaderboardCurrencyLimit).
-		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "username", "amount"}).AddRow("CNY", 1, "Site Seven", "7"))
+		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "user_id", "username", "email", "avatar_url", "amount"}).AddRow("CNY", 1, 7, "Site Seven", "", nil, "7"))
 	tenant := WithSubsiteTenant(context.Background(), &Subsite{ID: 7, Status: StatusActive})
 	board, err := svc.GetRechargeLeaderboard(tenant)
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestRechargeLeaderboardSafeResponseAndTenantCache(t *testing.T) {
 func TestRechargeLeaderboardSingleflightAndErrors(t *testing.T) {
 	svc, mock := newRechargeLeaderboardMock(t)
 	mock.ExpectQuery(regexp.QuoteMeta(rechargeLeaderboardSQL)).WillDelayFor(20 * time.Millisecond).
-		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "username", "amount"}))
+		WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "user_id", "username", "email", "avatar_url", "amount"}))
 	var workers sync.WaitGroup
 	errorsFound := make(chan error, 12)
 	for range 12 {
@@ -136,11 +136,18 @@ func TestRechargeLeaderboardCurrencyPrecisionMatchesPayment(t *testing.T) {
 	}
 }
 
-func TestRechargeLeaderboardMasksNames(t *testing.T) {
+func TestRechargeLeaderboardPublicIdentity(t *testing.T) {
 	for input, expected := range map[string]string{
-		" Alice ": "A***", "张三": "张***", "9lives": "9***", "private@example.com": "用户***",
-		"": "用户***", "<script>": "用户***", "\u202eAlice": "用户***", "Alice\nPrivate": "用户***", "\xffbad": "用户***",
+		" Alice ": "Alice", "张三": "张三", "9lives": "9lives", "private@example.com": "pr***e@example.com",
+		"": "用户", "\u202eAlice": "用户", "Alice\nPrivate": "用户", "\xffbad": "用户",
 	} {
-		require.Equal(t, expected, maskRechargeLeaderboardName(input), input)
+		require.Equal(t, expected, rechargeLeaderboardName(input), input)
+	}
+	for input, expected := range map[string]string{
+		"alice12345@example.com": "ali***45@example.com", "abcdef@example.com": "ab***f@example.com",
+		"abcd@example.com": "a***d@example.com", "ab@example.com": "a***@example.com", "a@example.com": "***@example.com",
+		"not an email": "", "Alice <alice@example.com>": "", "a\n@example.com": "",
+	} {
+		require.Equal(t, expected, maskRechargeLeaderboardEmail(input), input)
 	}
 }

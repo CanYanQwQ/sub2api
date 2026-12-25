@@ -131,7 +131,7 @@ export default {
           title: 'Recharge Leaderboard',
           description: 'Rank completed website balance payments by net amount paid, after successful refunds, separately for each currency.',
           enabled: 'Enable recharge leaderboard',
-          enabledHint: 'Off by default. When enabled, visitors can view masked names and payment totals without signing in. Manual credits, redeem codes, bonuses and subscriptions are excluded. Disabling also blocks the leaderboard API.'
+          enabledHint: 'Off by default. Enabling publicly exposes full usernames, partially masked emails, chosen avatars and payment totals without sign-in. Confirm these may be public before enabling. Manual credits, redeem codes, bonuses and subscriptions are excluded. Disabling blocks both leaderboard and avatar APIs.'
         },
         modelPlaza: {
           title: 'Model Plaza',

@@ -873,6 +873,8 @@ POST	/api/v1/payment/orders/verify	user	user	none	false	false	-
 GET	/api/v1/payment/plans	user	user	none	false	false	-
 POST	/api/v1/payment/public/orders/resolve	public	handler	none	false	false	-
 POST	/api/v1/payment/public/orders/verify	public	handler	none	false	false	-
+GET	/api/v1/payment/recharge-leaderboard	public	handler	none	false	false	-
+GET	/api/v1/payment/recharge-leaderboard/avatars/:token	public	handler	none	false	false	-
 GET	/api/v1/payment/webhook/5fbao	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/airwallex	public	handler	none	false	false	-
 POST	/api/v1/payment/webhook/alipay	public	handler	none	false	false	-

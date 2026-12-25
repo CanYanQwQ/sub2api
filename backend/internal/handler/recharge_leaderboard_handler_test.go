@@ -1,9 +1,13 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,6 +25,41 @@ type rechargeLeaderboardHandlerSettings struct {
 	service.SettingRepository
 	value string
 	err   error
+}
+
+func TestRechargeLeaderboardAvatarHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	database, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, database)))
+	t.Cleanup(func() { _ = client.Close() })
+	settings := &rechargeLeaderboardHandlerSettings{value: "true"}
+	svc := service.NewPaymentService(client, nil, nil, nil, nil, nil, nil, nil, nil)
+	handler := NewPaymentHandler(svc, service.NewPaymentConfigService(nil, settings, nil))
+	var imageBytes bytes.Buffer
+	require.NoError(t, png.Encode(&imageBytes, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	avatar := "data:" + "image/png;base64," + base64.StdEncoding.EncodeToString(imageBytes.Bytes())
+	mock.ExpectQuery("WITH paid AS").WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "user_id", "username", "email", "avatar_url", "amount"}).
+		AddRow("CNY", 1, 42, "Example User", "example12345@example.com", avatar, "18.00"))
+	board, err := svc.GetRechargeLeaderboard(context.Background())
+	require.NoError(t, err)
+	avatarURL := board.Boards[0].Entries[0].AvatarURL
+	router := gin.New()
+	router.GET("/api/v1/payment/recharge-leaderboard/avatars/:token", handler.RechargeLeaderboardAvatar)
+	mock.ExpectQuery("SELECT a.url FROM user_avatars").WithArgs(int64(42), nil).
+		WillReturnRows(sqlmock.NewRows([]string{"url"}).AddRow(avatar))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, avatarURL, nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, "image/png", recorder.Header().Get("Content-Type"))
+	require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+	require.Equal(t, "nosniff", recorder.Header().Get("X-Content-Type-Options"))
+	require.Equal(t, imageBytes.Bytes(), recorder.Body.Bytes())
+	settings.value = "false"
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, avatarURL, nil))
+	require.Equal(t, http.StatusNotFound, recorder.Code)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func (settings *rechargeLeaderboardHandlerSettings) GetMultiple(context.Context, []string) (map[string]string, error) {
@@ -61,7 +100,7 @@ func TestRechargeLeaderboardHandlerPublicAndSettingPrecedesCachedResult(t *testi
 	handler := NewPaymentHandler(svc, service.NewPaymentConfigService(nil, settings, nil))
 	router := gin.New()
 	router.GET("/api/v1/payment/recharge-leaderboard", handler.RechargeLeaderboard)
-	mock.ExpectQuery("WITH paid AS").WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "username", "amount"}).AddRow("CNY", 1, "Private User", "100.00"))
+	mock.ExpectQuery("WITH paid AS").WillReturnRows(sqlmock.NewRows([]string{"currency", "position", "user_id", "username", "email", "avatar_url", "amount"}).AddRow("CNY", 1, 42, "Public User", "publicperson12@example.com", nil, "100.00"))
 	request := func() *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/payment/recharge-leaderboard?user_id=999&site_id=8", nil))
@@ -77,10 +116,11 @@ func TestRechargeLeaderboardHandlerPublicAndSettingPrecedesCachedResult(t *testi
 	require.Len(t, body.Data, 2)
 	require.Contains(t, body.Data, "boards")
 	require.Contains(t, body.Data, "updated_at")
-	for _, forbidden := range []string{"Private User", "user_id", "email", "avatar", "site_id", "orders"} {
+	for _, forbidden := range []string{"publicperson12@example.com", "user_id", "site_id", "orders"} {
 		require.NotContains(t, recorder.Body.String(), forbidden)
 	}
-	require.Contains(t, recorder.Body.String(), "P***")
+	require.Contains(t, recorder.Body.String(), "Public User")
+	require.Contains(t, recorder.Body.String(), "pub***12@example.com")
 	settings.value = "false"
 	require.Equal(t, http.StatusNotFound, request().Code)
 	settings.value, settings.err = "true", errors.New("settings unavailable")

@@ -1,0 +1,39 @@
+{
+  "criticalUnitTests": [
+    "TestRechargeLeaderboardPostgresAccountingAndIsolation",
+    "TestRechargeLeaderboardPostgresBoundsCurrencies",
+    "TestRechargeLeaderboardPostgresRefundMatchesGateway",
+    "TestRechargeLeaderboardPostgresCurrencySnapshotFallback",
+    "TestRechargeLeaderboardPostgresPublicProfile",
+    "TestRechargeLeaderboardPublicIdentity",
+    "TestRechargeLeaderboardAvatarAccess",
+    "TestRechargeLeaderboardAvatarValidation",
+    "TestRechargeLeaderboardAvatarHandler",
+    "TestRechargeLeaderboardAvatarRateLimit",
+    "TestRechargeLeaderboardHandlerPublicAndSettingPrecedesCachedResult",
+    "TestRechargeLeaderboardPublicRateLimitAndNoStore",
+    "TestRechargeLeaderboardRateLimitFailsClosed",
+    "TestSettingsRechargeLeaderboardOptInRoundTrip",
+    "TestAdminRoutePolicyCoverage",
+    "TestUpdateServiceSelectsExactReleaseArchive",
+    "TestUpdateServiceRequiresRestartBeforeNextMutation",
+    "TestPreserveOpenAIReasoningIDs"
+  ],
+  "criticalIntegrationTests": [
+    "TestNativeIPv6Migration",
+    "TestSubsitePricingMigrationUpgrade",
+    "TestSubsiteLegacyNullableMultipliers"
+  ],
+  "frontendTests": [
+    "src/views/public/__tests__/RechargeLeaderboardView.spec.ts",
+    "src/api/__tests__/rechargeLeaderboard.spec.ts",
+    "src/views/admin/__tests__/SettingsView.spec.ts",
+    "src/components/layout/__tests__/AppSidebar.spec.ts",
+    "src/views/__tests__/HomeView.compact.spec.ts",
+    "src/router/__tests__/feature-access.spec.ts",
+    "src/composables/__tests__/useSiteTheme.spec.ts",
+    "src/components/account/__tests__/CreateAccountModal.spec.ts",
+    "src/components/account/__tests__/EditAccountModal.spec.ts",
+    "src/i18n/__tests__/localeKeyCompleteness.spec.ts"
+  ]
+}

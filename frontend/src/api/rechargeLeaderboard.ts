@@ -3,6 +3,8 @@ import { apiClient } from './client'
 export interface RechargeLeaderboardEntry {
   rank: number
   display_name: string
+  email_hint: string
+  avatar_url?: string
   amount: string
 }
 

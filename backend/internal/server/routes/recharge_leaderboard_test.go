@@ -50,3 +50,24 @@ func TestRechargeLeaderboardRateLimitFailsClosed(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, response.Code)
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 }
+
+func TestRechargeLeaderboardAvatarRateLimit(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	router := newPaymentRoutesTestRouter(client)
+	require.NoError(t, router.SetTrustedProxies(nil))
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/payment/recharge-leaderboard/avatars/0123456789abcdef0123456789abcdef", nil)
+		req.RemoteAddr = "198.51.100.20:1234"
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	for range 120 {
+		rec := request()
+		require.Equal(t, http.StatusNotFound, rec.Code)
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	}
+	require.Equal(t, http.StatusTooManyRequests, request().Code)
+}

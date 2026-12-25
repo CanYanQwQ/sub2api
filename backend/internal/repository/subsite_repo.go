@@ -274,7 +274,8 @@ func (r *subsiteRepository) RevokeDomain(ctx context.Context, id, user, domain i
 	return subsiteAffected(res, err)
 }
 func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT g.id,g.name,sg.enabled,sg.display_name,sg.purchase_multiplier,sg.sell_multiplier,sg.markup_override FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`, id)
+	// Migration 449 permits missing legacy factors; 1 leaves the base price unchanged.
+	rows, err := r.db.QueryContext(ctx, `SELECT g.id,g.name,sg.enabled,sg.display_name,COALESCE(sg.purchase_multiplier,1),COALESCE(sg.sell_multiplier,1),sg.markup_override FROM subsite_groups sg JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL WHERE sg.subsite_id=$1 ORDER BY g.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +300,7 @@ func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin 
 			ON CONFLICT(subsite_id,group_id) DO UPDATE SET enabled=excluded.enabled,display_name=excluded.display_name,purchase_multiplier=excluded.purchase_multiplier,sell_multiplier=excluded.sell_multiplier,markup_override=excluded.markup_override,updated_at=now()`, id, g.GroupID, g.Enabled, g.DisplayName, g.PurchaseMultiplier, g.SellMultiplier, g.MarkupOverride)
 		return subsiteAffected(res, err)
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now() FROM subsites s WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active' AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
+	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now() FROM subsites s WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active' AND $6>=COALESCE(sg.purchase_multiplier,1)`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
 	return subsiteAffected(res, err)
 }
 
@@ -374,7 +375,7 @@ func (r *userGroupRateRepository) getSubsiteBillingTerms(ctx context.Context, us
 	}
 	var s service.AgentBillingSnapshot
 	s.SubsiteID = &site.Int64
-	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,g.id,sg.purchase_multiplier,sg.sell_multiplier,g.rate_multiplier FROM subsites s JOIN subsite_groups sg ON sg.subsite_id=s.id AND sg.group_id=$2 AND sg.enabled JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL AND g.status='active' JOIN users owner ON owner.id=s.owner_user_id AND owner.status='active' AND owner.deleted_at IS NULL WHERE s.id=$1 AND s.status='active' AND EXISTS(SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')`, site.Int64, group).Scan(&s.AgentUserID, &s.GroupID, &s.PurchaseMultiplier, &s.SellMultiplier, &s.CustomerRateMultiplier)
+	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,g.id,COALESCE(sg.purchase_multiplier,1),COALESCE(sg.sell_multiplier,1),g.rate_multiplier FROM subsites s JOIN subsite_groups sg ON sg.subsite_id=s.id AND sg.group_id=$2 AND sg.enabled JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL AND g.status='active' JOIN users owner ON owner.id=s.owner_user_id AND owner.status='active' AND owner.deleted_at IS NULL WHERE s.id=$1 AND s.status='active' AND EXISTS(SELECT 1 FROM settings WHERE key='subsites_enabled' AND value='true')`, site.Int64, group).Scan(&s.AgentUserID, &s.GroupID, &s.PurchaseMultiplier, &s.SellMultiplier, &s.CustomerRateMultiplier)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, true, service.ErrSubsiteForbidden
 	}
