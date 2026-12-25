@@ -4,6 +4,8 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  wanfubaoPayment: 'wanfubao-payment-v1',
+  rechargeFeeWaiver: 'recharge-fee-waiver-v1',
   emailCodeProtection: 'email-code-abuse-protection-v1',
   turnstileLoginRechargeExemption: 'turnstile-login-recharge-exemption-v1',
   betaPolicyAllowlists: 'anthropic-beta-policy-allowlists-v1',
@@ -72,6 +74,7 @@ export const NEW_FEATURE_NOTICES = {
   channelResponseModel: 'channel-response-model-20261129',
   accountUpstreamErrors: 'account-upstream-errors-20261129',
   proxyExitObservation: 'proxy-exit-observation-20261129',
+  nativeIpv6: 'native-ipv6-egress-v1',
   usageUsernameColumn: 'usage-username-column-20261129',
   managementMCP: 'management-mcp-20261129',
   oauthApplications: 'oauth-applications-20261215',
