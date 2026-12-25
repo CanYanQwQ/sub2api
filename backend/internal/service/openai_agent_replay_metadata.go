@@ -132,13 +132,6 @@ func normalizeOpenAIResponsesReasoningContentReplayProtected(body []byte, protec
 	return normalizeOpenAIResponsesReasoningContentReplay(body)
 }
 
-func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtected(body []byte, knownStoreFalse, protected bool) ([]byte, bool, error) {
-	if protected {
-		return body, false, nil
-	}
-	return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, knownStoreFalse)
-}
-
 func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtectedForAccount(body []byte, knownStoreFalse bool, account *Account, protected bool) ([]byte, bool, error) {
 	if protected {
 		return body, false, nil

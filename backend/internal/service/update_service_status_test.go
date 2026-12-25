@@ -61,7 +61,7 @@ func TestUpdateServiceStatusDuringOperation(t *testing.T) {
 				}
 				client.updateServiceGitHubClientStub.release = &GitHubRelease{
 					TagName: "v" + version,
-					Assets:  []GitHubAsset{{Name: svc.getArchiveName(), BrowserDownloadURL: "https://github.com/example/" + svc.getArchiveName()}},
+					Assets:  []GitHubAsset{{Name: svc.getArchiveName(version), BrowserDownloadURL: "https://github.com/example/" + svc.getArchiveName(version)}},
 				}
 				done := make(chan error, 1)
 				go func() {

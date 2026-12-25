@@ -296,9 +296,12 @@ func TestUpdateServicePerformUpdateRejectsUnverifiedBinaryAndPreservesCurrent(t 
 	originalBytes := []byte("original-valid-binary")
 	require.NoError(t, os.WriteFile(exePath, originalBytes, 0o755))
 
-	archiveName := fmt.Sprintf("sub2api_0.2.0_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	archiveName := (&UpdateService{}).getArchiveName("0.2.0")
 	badPayload := []byte("corrupted-or-wrong-arch-payload-that-is-not-a-valid-executable-at-all")
 	archiveBytes := buildTarGzWithBinary(t, "sub2api", badPayload)
+	if runtime.GOOS == "windows" {
+		archiveBytes = buildZipWithBinary(t, "sub2api", badPayload)
+	}
 
 	gh := &downloadableGitHubClientStub{
 		archiveBytes: archiveBytes,
@@ -338,8 +341,11 @@ func TestUpdateServiceRollbackAfterRestartUsesCanonicalExePath(t *testing.T) {
 	exePath := filepath.Join(dir, "sub2api")
 	require.NoError(t, os.WriteFile(exePath, validExeBytes, 0o755))
 
-	archiveName := fmt.Sprintf("sub2api_0.2.0_%s_%s.zip", runtime.GOOS, runtime.GOARCH)
-	archiveBytes := buildZipWithBinary(t, "sub2api", validExeBytes)
+	archiveName := (&UpdateService{}).getArchiveName("0.2.0")
+	archiveBytes := buildTarGzWithBinary(t, "sub2api", validExeBytes)
+	if runtime.GOOS == "windows" {
+		archiveBytes = buildZipWithBinary(t, "sub2api", validExeBytes)
+	}
 
 	gh := &downloadableGitHubClientStub{
 		archiveBytes: archiveBytes,

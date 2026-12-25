@@ -140,8 +140,8 @@ func runUpdateInstallScenario(t *testing.T, scenario string) {
 	client.release = &GitHubRelease{
 		TagName: "v2.0.0",
 		Assets: []GitHubAsset{{
-			Name:               svc.getArchiveName(),
-			BrowserDownloadURL: "https://github.com/example/releases/" + svc.getArchiveName(),
+			Name:               svc.getArchiveName("2.0.0"),
+			BrowserDownloadURL: "https://github.com/example/releases/" + svc.getArchiveName("2.0.0"),
 		}},
 	}
 	update := func() error { return svc.PerformUpdate(context.Background()) }
