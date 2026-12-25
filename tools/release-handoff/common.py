@@ -95,6 +95,7 @@ def runtime_inputs_digest(source):
                     raise ValueError(f'Re-login input is a symlink: {path}')
                 if path.is_file():
                     paths.add(path)
-    data = [{'path': path.relative_to(source).as_posix(), 'sha256': sha256(path)} for path in sorted(paths)]
+    ordered = sorted(paths, key=lambda path: path.relative_to(source).as_posix())
+    data = [{'path': path.relative_to(source).as_posix(), 'sha256': sha256(path)} for path in ordered]
     encoded = json.dumps(data, sort_keys=True, separators=(',', ':')).encode()
     return hashlib.sha256(encoded).hexdigest()

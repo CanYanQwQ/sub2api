@@ -10,7 +10,7 @@ import zipfile
 from unittest.mock import patch
 
 from build import Build, graph_budget, parallel_budget, redact_text
-from common import relative_path, release_targets, source_records, verify_source
+from common import relative_path, release_targets, runtime_inputs_digest, source_records, verify_source
 from image_archive import verify_saved_image
 from verify_return import parse_checksums, verify, verify_runtime
 
@@ -45,6 +45,24 @@ class SourceIntegrityTests(unittest.TestCase):
             record = source_records(root)[0]
             self.assertEqual(record['sha256'], hashlib.sha256(b'synthetic').hexdigest())
             self.assertNotIn('synthetic', json.dumps(record))
+
+    def test_runtime_input_digest_uses_case_sensitive_relative_posix_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contents = {
+                'fixtures/a.txt': b'lowercase fixture\n',
+                'fixtures/Z.txt': b'uppercase fixture\n',
+                'tools/reauth-runtime/Dockerfile': b'FROM scratch\nCOPY fixtures/ /runtime/\n',
+            }
+            for name, content in contents.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            records = [{'path': name, 'sha256': hashlib.sha256(contents[name]).hexdigest()}
+                       for name in ('fixtures/Z.txt', 'fixtures/a.txt', 'tools/reauth-runtime/Dockerfile')]
+            encoded = json.dumps(records, sort_keys=True, separators=(',', ':')).encode()
+            expected = hashlib.sha256(encoded).hexdigest()
+            self.assertEqual(runtime_inputs_digest(root), expected)
 
 
 def tar_bytes(entries):
