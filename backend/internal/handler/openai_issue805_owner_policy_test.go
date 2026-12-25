@@ -49,9 +49,19 @@ func issue805Redis(t *testing.T) func() *redis.Client {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "r.sock")
+	logPath := filepath.Join(dir, "redis.log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logFile.Close() })
+	defer func() {
+		if t.Failed() {
+			contents, _ := os.ReadFile(logPath)
+			t.Logf("isolated Redis startup log:\n%s", contents)
+		}
+	}()
 	//nolint:gosec // Fixed executable, isolated fixture arguments only.
-	process := exec.Command(binary, "--port", "0", "--unixsocket", socket, "--unixsocketperm", "700", "--save", "", "--appendonly", "no")
-	process.Stdout, process.Stderr = io.Discard, io.Discard
+	process := exec.Command(binary, "--port", "0", "--unixsocket", socket, "--unixsocketperm", "700", "--dir", dir, "--save", "", "--appendonly", "no")
+	process.Stdout, process.Stderr = logFile, logFile
 	require.NoError(t, process.Start())
 	t.Cleanup(func() { _ = process.Process.Kill(); _ = process.Wait() })
 	newClient := func() *redis.Client {
