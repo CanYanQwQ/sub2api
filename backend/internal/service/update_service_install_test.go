@@ -117,7 +117,7 @@ func runUpdateInstallScenario(t *testing.T, scenario string) {
 	require.NoError(t, err)
 	binary, err := os.ReadFile(fixture)
 	require.NoError(t, err)
-	client := &updateInstallClient{releaseBytes: binary}
+	client := &updateInstallClient{releaseBytes: buildTarGzWithBinary(t, "sub2api", binary)}
 	svc := NewUpdateService(&updateServiceCacheStub{}, client, "1.0.0", "release")
 	// Exercise real install/rollback writes concurrently with the read-only
 	// recovery path under -race, inside the disposable executable only.
