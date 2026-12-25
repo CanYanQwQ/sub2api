@@ -322,7 +322,7 @@ class Build:
             self.run('start-' + port, ['docker', 'run', '-d', '--name', name, '--label', 'sub2api.handoff=' + self.run_id,
                                       '-p', '127.0.0.1::' + port, *extra, image])
         for _ in range(60):
-            if subprocess.run(['docker', 'exec', postgres, 'pg_isready', '-U', 'fixture'],
+            if subprocess.run(['docker', 'exec', postgres, 'pg_isready', '-h', '127.0.0.1', '-U', 'fixture'],
                               env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
                 break
             time.sleep(1)

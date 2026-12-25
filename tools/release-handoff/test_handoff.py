@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from build import Build, graph_budget, parallel_budget, redact_text
 from common import relative_path, release_targets, runtime_inputs_digest, source_records, verify_source
@@ -245,6 +245,22 @@ class ReturnValidationTests(unittest.TestCase):
 
 
 class BuildSafetyTests(unittest.TestCase):
+    def test_postgres_readiness_uses_tcp_loopback_not_bootstrap_socket(self):
+        build = Build.__new__(Build)
+        build.run_id = 'fixture'
+        build.redactions, build.containers, build.env = [], [], {}
+        build.run = Mock()
+        build.capture = Mock(side_effect=['127.0.0.1:15432', '127.0.0.1:16379'])
+        with patch('build.subprocess.run', return_value=Mock(returncode=0)) as readiness:
+            build.test_services()
+        readiness.assert_called_once()
+        command = readiness.call_args.args[0]
+        self.assertEqual(command[:4], ['docker', 'exec', 'sub2api-handoff-pg-fixture', 'pg_isready'])
+        self.assertIn('-h', command)
+        self.assertEqual(command[command.index('-h') + 1], '127.0.0.1')
+        self.assertIs(readiness.call_args.kwargs['env'], build.env)
+        self.assertEqual(build.env['DATABASE_HOST'], '127.0.0.1')
+
     def test_redacts_url_credentials(self):
         for value in ('postgres://fixture:example-password@127.0.0.1:5432/db',
                       'https://example-user:example-password@example.test/path'):
