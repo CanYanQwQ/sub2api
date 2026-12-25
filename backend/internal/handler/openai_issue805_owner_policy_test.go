@@ -59,13 +59,36 @@ func issue805Redis(t *testing.T) func() *redis.Client {
 		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}
-	probe := newClient()
-	require.Eventually(t, func() bool { return probe.Ping(context.Background()).Err() == nil }, 3*time.Second, 10*time.Millisecond)
+	// Keep each readiness probe shorter than the overall fixture startup budget.
+	probe := redis.NewClient(&redis.Options{
+		Network: "unix", Addr: socket, MaxRetries: -1,
+		DialTimeout: 200 * time.Millisecond, ReadTimeout: time.Second, WriteTimeout: time.Second,
+		PoolTimeout: 250 * time.Millisecond, ContextTimeoutEnabled: true,
+	})
+	t.Cleanup(func() { _ = probe.Close() })
+	require.Eventually(t, func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		defer cancel()
+		return probe.Ping(ctx).Err() == nil
+	}, 10*time.Second, 20*time.Millisecond)
 	info, err := probe.Info(context.Background(), "server").Result()
 	require.NoError(t, err)
 	require.Contains(t, info, "redis_version:")
 	t.Log("production ownership Lua, isolated real Redis, independent node clients")
 	return newClient
+}
+
+func TestIssue805RedisFixtureIsolation(t *testing.T) {
+	clients := issue805Redis(t)
+	first, second := clients(), clients()
+	other := issue805Redis(t)()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, first.Set(ctx, "fixture-isolation", "ready", 0).Err())
+	value, err := second.Get(ctx, "fixture-isolation").Result()
+	require.NoError(t, err)
+	require.Equal(t, "ready", value)
+	require.ErrorIs(t, other.Get(ctx, "fixture-isolation").Err(), redis.Nil)
 }
 
 func issue805Owners(t *testing.T, client *redis.Client) map[string]string {
