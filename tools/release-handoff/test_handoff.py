@@ -6,12 +6,13 @@ import tarfile
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from build import Build, graph_budget, parallel_budget, redact_text
-from common import relative_path, source_records, verify_source
+from common import relative_path, release_targets, source_records, verify_source
 from image_archive import verify_saved_image
-from verify_return import parse_checksums, verify_runtime
+from verify_return import parse_checksums, verify, verify_runtime
 
 
 class SourceIntegrityTests(unittest.TestCase):
@@ -165,6 +166,32 @@ class ImageArchiveTests(unittest.TestCase):
 
 
 class ReturnValidationTests(unittest.TestCase):
+    def test_verifier_requires_the_callers_target_and_rejects_other_platforms(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dockerfile = root / 'source/tools/reauth-runtime/Dockerfile'
+            dockerfile.parent.mkdir(parents=True)
+            dockerfile.write_text('ARG TOSUB2_COMMIT=' + 'b' * 40 + '\n')
+            expected = {'version': '1.0.2', 'sourceCommit': 'a' * 40, 'upstreamCommit': 'b' * 40, 'files': []}
+            source_manifest = root / 'SOURCE_MANIFEST.json'
+            source_manifest.write_text(json.dumps(expected))
+            returned = root / 'return.zip'
+            base = {**expected, 'status': 'PASSED', 'artifacts': [], 'images': []}
+            cases = [({**base, 'target': 'all'}, 'linux/amd64', 'target scope'),
+                     ({**base, 'target': 'linux/amd64'}, 'all', 'target scope'),
+                     ({**base, 'target': 'linux/amd64'}, 'linux/amd64', 'exact program'),
+                     ({**base, 'target': 'linux/amd64', 'images': [{}], 'artifacts': [
+                         {'goos': 'linux', 'goarch': 'arm64'},
+                         {'goos': 'linux', 'goarch': 'arm64', 'component': 'reauth'}]},
+                      'linux/amd64', 'target matrix')]
+            for report, requested, message in cases:
+                with self.subTest(requested=requested, message=message):
+                    with zipfile.ZipFile(returned, 'w') as archive:
+                        archive.writestr('manifest.json', json.dumps(report))
+                    with patch('verify_return.subprocess.check_output', side_effect=AssertionError('No Go command is allowed')):
+                        with self.assertRaisesRegex(ValueError, message):
+                            verify(returned, source_manifest, requested)
+
     def test_checksum_parser_rejects_duplicates_unsafe_paths_and_invalid_digests(self):
         line = 'a' * 64 + '  artifacts/example.tar.gz\n'
         self.assertEqual(parse_checksums(line.encode()), {'artifacts/example.tar.gz': 'a' * 64})
@@ -227,7 +254,7 @@ class BuildSafetyTests(unittest.TestCase):
                 self.assertEqual(redact_text('token output: ' + token), 'token output: [redacted]')
 
     def test_parallel_budget_uses_auto_and_honors_explicit_limit(self):
-        self.assertEqual(Build.__init__.__defaults__, ('auto',))
+        self.assertEqual(Build.__init__.__defaults__, ('auto', 'all'))
         resources = (16, 48 * 1024 ** 3)
         self.assertEqual(parallel_budget(resources=resources), 5)
         self.assertEqual(parallel_budget('auto', resources), 5)
@@ -258,6 +285,7 @@ class BuildSafetyTests(unittest.TestCase):
 
     def test_graph_starts_runtimes_and_triggers_each_image_without_global_barrier(self):
         build = Build.__new__(Build)
+        build.runtime_arches = ('amd64', 'arm64')
         build.go_slots = threading.BoundedSemaphore(5)
         build.docker_slots = threading.BoundedSemaphore(4)
         runtimes = {arch: threading.Event() for arch in ('amd64', 'arm64')}
@@ -293,6 +321,49 @@ class BuildSafetyTests(unittest.TestCase):
         self.assertEqual(len(completed), 5)
         self.assertEqual({arch for arch, _ in images}, {'amd64', 'arm64'})
         self.assertTrue(any(before_others for _, before_others in images))
+
+    def test_target_derivation_and_single_target_memory_budget(self):
+        self.assertEqual(len(release_targets()), 5)
+        self.assertEqual(release_targets('linux/amd64'), (('linux', 'amd64'),))
+        with self.assertRaises(ValueError):
+            release_targets('linux/arm64')
+        budget = graph_budget(1, (8, 8 * 1024 ** 3), (8, 8 * 1024 ** 3), maximum_docker_jobs=2)
+        self.assertEqual(budget['programJobs'], 1)
+        self.assertEqual(budget['dockerJobs'], 1)
+        self.assertEqual(budget['goPackagesPerBuild'], 2)
+        self.assertGreater(budget['goCpusPerBuild'], 1)
+
+    def test_single_target_does_not_serialize_the_test_packages(self):
+        build = Build.__new__(Build)
+        build.cpus, build.memory = 8, 8 * 1024 ** 3
+        build.jobs, build.test_jobs = 1, 3
+        build.worker_cpus, build.worker_heap, build.worker_packages = 7, 4 * 1024 ** 3, 2
+        self.assertEqual(build.go_environment(package_tests=True)['GOFLAGS'], '-mod=readonly -p=3')
+        self.assertEqual(build.go_environment()['GOFLAGS'], '-mod=readonly -p=2')
+
+    def test_single_target_builds_only_its_runtime_and_dependent_image(self):
+        build = Build.__new__(Build)
+        build.runtime_arches = ('amd64',)
+        build.go_slots = threading.BoundedSemaphore(1)
+        build.docker_slots = threading.BoundedSemaphore(1)
+        runtime_started = threading.Event()
+        completed = []
+
+        def program(target):
+            self.assertTrue(runtime_started.wait(5))
+            completed.append(('program', target['goarch']))
+
+        def runtime(arch):
+            completed.append(('runtime', arch))
+            runtime_started.set()
+
+        def image(arch):
+            self.assertIn(('program', arch), completed)
+            completed.append(('image', arch))
+
+        build.build_runtime, build.build_image = runtime, image
+        build.run_build_graph([{'goos': 'linux', 'goarch': 'amd64'}], program)
+        self.assertEqual(set(completed), {('program', 'amd64'), ('runtime', 'amd64'), ('image', 'amd64')})
 
 
 if __name__ == '__main__':

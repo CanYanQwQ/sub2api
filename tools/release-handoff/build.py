@@ -22,7 +22,7 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-from common import load_json, relative_path, runtime_inputs_digest, runtime_patterns, sha256, verify_source, write_json
+from common import load_json, relative_path, release_targets, runtime_inputs_digest, runtime_patterns, sha256, verify_source, write_json
 from image_archive import verify_saved_image
 
 
@@ -74,24 +74,29 @@ def parallel_budget(requested='auto', resources=None):
     return max(1, min(5, maximum, cpus, available // (2 * 1024 ** 3)))
 
 
-def graph_budget(program_jobs, resources, docker_resources):
+def graph_budget(program_jobs, resources, docker_resources, maximum_docker_jobs=4):
     cpus, memory = resources
     docker_cpus, docker_memory = docker_resources
     usable_memory = int(memory * 0.8)
     docker_memory_pool = min(int(memory * 0.3), int(docker_memory * 0.75))
     go_memory_pool = max(256 * 1024 ** 2, usable_memory - docker_memory_pool)
     program_jobs = max(1, min(program_jobs, max(1, cpus - 1), go_memory_pool // (2 * 1024 ** 3)))
-    docker_jobs = max(1, min(4, docker_cpus, max(1, cpus - program_jobs),
+    docker_jobs = max(1, min(maximum_docker_jobs, docker_cpus, max(1, cpus - program_jobs),
                              docker_memory_pool // (2 * 1024 ** 3)))
     return {'programJobs': program_jobs, 'dockerJobs': docker_jobs,
             'goCpusPerBuild': max(1, (cpus - docker_jobs) // program_jobs),
             'goHeapBytesPerBuild': max(256 * 1024 ** 2, go_memory_pool // program_jobs),
+            'goPackagesPerBuild': max(1, min((cpus - docker_jobs) // program_jobs,
+                                            go_memory_pool // program_jobs // (2 * 1024 ** 3))),
             'goMemoryPoolBytes': go_memory_pool, 'dockerReservedMemoryBytes': docker_memory_pool,
             'hostHeadroomBytes': max(0, memory - usable_memory)}
 
 
 class Build:
-    def __init__(self, bundle, output, jobs='auto'):
+    def __init__(self, bundle, output, jobs='auto', target='all'):
+        self.target = target
+        self.targets = release_targets(target)
+        self.runtime_arches = tuple(sorted({arch for goos, arch in self.targets if goos == 'linux'}))
         self.bundle = bundle.resolve()
         self.source = self.bundle / 'source'
         self.input = load_json(self.bundle / 'SOURCE_MANIFEST.json')
@@ -114,16 +119,18 @@ class Build:
         self.redactions = []
         self.lock = threading.Lock()
         self.cpus, self.memory = available_resources()
-        self.jobs = parallel_budget(jobs, (self.cpus, self.memory))
+        self.test_jobs = parallel_budget(jobs, (self.cpus, int(self.memory * 0.8)))
+        self.jobs = min(len(self.targets), parallel_budget(jobs, (self.cpus, self.memory)))
         self.worker_cpus = max(1, self.cpus // self.jobs)
         self.worker_heap = max(256 * 1024 ** 2, int(self.memory * 0.8) // self.jobs)
+        self.worker_packages = self.worker_cpus
         self.dependency_jobs = self.jobs
         self.go_slots = threading.BoundedSemaphore(self.jobs)
         self.docker_slots = threading.BoundedSemaphore(self.dependency_jobs)
         self.source_hashes = {item['path']: item['sha256'] for item in self.input['files']}
         self.binaries = {}
         self.report = {
-            'schemaVersion': 1, 'status': 'FAILED', 'version': self.version,
+            'schemaVersion': 1, 'status': 'FAILED', 'version': self.version, 'target': target,
             'sourceCommit': self.input['sourceCommit'], 'upstreamCommit': self.input.get('upstreamCommit'),
             'buildHost': 'local-linux', 'startedAt': datetime.now(timezone.utc).isoformat(),
             'commands': [], 'artifacts': [], 'runtimeOrigins': [], 'images': [],
@@ -150,10 +157,10 @@ class Build:
                          'NODE_OPTIONS': '--max-old-space-size=' + str(max(256, int(self.memory * 0.7) // (1024 ** 2)))})
 
     def go_environment(self, package_tests=False):
-        cpus = max(1, self.cpus // self.jobs) if package_tests else self.worker_cpus
-        heap = max(256 * 1024 ** 2, int(self.memory * 0.8) // self.jobs) if package_tests else self.worker_heap
+        cpus = max(1, self.cpus // self.test_jobs) if package_tests else self.worker_cpus
+        heap = max(256 * 1024 ** 2, int(self.memory * 0.8) // self.test_jobs) if package_tests else self.worker_heap
         return {'GOMAXPROCS': str(cpus), 'GOMEMLIMIT': str(heap) + 'B',
-                'GOFLAGS': f'-mod=readonly -p={self.jobs if package_tests else cpus}'}
+                'GOFLAGS': f'-mod=readonly -p={self.test_jobs if package_tests else self.worker_packages}'}
 
     def redact(self, value):
         for secret in self.redactions:
@@ -234,6 +241,9 @@ class Build:
             raise RuntimeError('Use Linux or Ubuntu WSL; native Windows/macOS is not this builder target')
         if platform.machine() not in ('x86_64', 'aarch64'):
             raise RuntimeError('Use an amd64 or arm64 Linux build host')
+        native = ('linux', {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()])
+        if native not in self.targets:
+            raise RuntimeError('The selected target must match the Linux host for native smoke and migration checks')
         if sys.version_info < (3, 12):
             raise RuntimeError('Python 3.12+ is required')
         try:
@@ -260,31 +270,35 @@ class Build:
         self.run('buildx-preflight', ['docker', 'buildx', 'version'], cwd=self.bundle)
         docker_info = json.loads(self.capture(['docker', 'info', '--format', '{{json .}}']))
         docker_cpus, docker_memory = int(docker_info['NCPU']), int(docker_info['MemTotal'])
-        budget = graph_budget(self.jobs, (self.cpus, self.memory), (docker_cpus, docker_memory))
+        budget = graph_budget(self.jobs, (self.cpus, self.memory), (docker_cpus, docker_memory),
+                              maximum_docker_jobs=2 * len(self.runtime_arches))
         self.jobs, self.dependency_jobs = budget['programJobs'], budget['dockerJobs']
         self.worker_cpus, self.worker_heap = budget['goCpusPerBuild'], budget['goHeapBytesPerBuild']
+        self.worker_packages = budget['goPackagesPerBuild']
         self.go_slots = threading.BoundedSemaphore(self.jobs)
         self.docker_slots = threading.BoundedSemaphore(self.dependency_jobs)
         self.report['parallelJobsEffective'] = self.jobs
-        self.report['buildSchedule'] = 'dependency-graph: 5 programs + 2 reauth; each Linux image follows its archive'
+        self.report['buildSchedule'] = (f'dependency-graph: {len(self.targets)} programs + '
+                                        f'{len(self.runtime_arches)} reauth; each Linux image follows its archive')
         resource_report = self.report['resources']
         resource_report.update({'dockerCpus': docker_cpus, 'dockerMemoryBytes': docker_memory,
-                                'dockerBuildJobs': self.dependency_jobs, **budget})
+                                'dockerBuildJobs': self.dependency_jobs, 'testPackageJobs': self.test_jobs, **budget})
         warnings = []
-        if self.cpus < 16 or self.memory < 32 * 1024 ** 3:
+        if self.target == 'all' and (self.cpus < 16 or self.memory < 32 * 1024 ** 3):
             warnings.append('Linux/WSL exposes less than 16 CPUs or 32 GiB free RAM; ask the owner whether to increase the WSL allocation.')
         if docker_cpus < self.cpus or docker_memory < self.memory * 0.8:
             warnings.append('Docker exposes fewer resources than this Linux host; ask the owner whether to increase its allocation.')
-        if self.jobs < 5:
-            warnings.append('Program parallelism is below five because of --jobs, visible CPU count, or memory reserved for concurrent Docker builds.')
-        if self.dependency_jobs < 4:
-            warnings.append('Concurrent Docker stages are below four because of visible CPU or the reserved Docker memory budget.')
+        if self.jobs < len(self.targets):
+            warnings.append('Program parallelism is below the selected target count because of --jobs, visible CPU count, or memory reserved for Docker builds.')
+        if self.dependency_jobs < 2 * len(self.runtime_arches):
+            warnings.append('Concurrent Docker stages are below the selected task count because of visible CPU or the reserved Docker memory budget.')
         resource_report['warnings'] = warnings
         print(f'Parallel program jobs: {self.jobs}; Docker jobs: {self.dependency_jobs}; '
-              f'Go CPUs/build: {self.worker_cpus}; Go heap/build: {self.worker_heap // (1024 ** 2)} MiB', flush=True)
+              f'Go CPUs/build: {self.worker_cpus}; Go packages/build: {self.worker_packages}; '
+              f'Go heap/build: {self.worker_heap // (1024 ** 2)} MiB; test package jobs: {self.test_jobs}', flush=True)
         print(f'Docker memory reserve: {budget["dockerReservedMemoryBytes"] // (1024 ** 2)} MiB; '
               f'host headroom: {budget["hostHeadroomBytes"] // (1024 ** 2)} MiB; '
-              'build graph workers: 7', flush=True)
+              f'build graph workers: {len(self.targets) + len(self.runtime_arches)}', flush=True)
         for warning in warnings:
             print('RESOURCE NOTICE: ' + warning, flush=True)
         verify_source(self.source, self.input)
@@ -344,7 +358,7 @@ class Build:
                                             './internal/repository'], backend, required=tests['criticalIntegrationTests'])
         self.run('lint', ['golangci-lint', 'run', '--timeout=30m', '--concurrency=' + str(self.cpus)], backend)
         self.run('frontend-install', ['pnpm', 'install', '--frozen-lockfile'], frontend)
-        self.run('frontend-regressions', ['pnpm', 'exec', 'vitest', 'run', '--maxWorkers=' + str(self.jobs),
+        self.run('frontend-regressions', ['pnpm', 'exec', 'vitest', 'run', '--maxWorkers=' + str(self.test_jobs),
                                          '--minWorkers=1', *tests['frontendTests']], frontend)
         self.run('frontend-build', ['pnpm', 'run', 'build'], frontend)
         if not (backend / 'internal/web/dist/index.html').is_file():
@@ -357,8 +371,9 @@ class Build:
         build = config['builds'][0]
         targets = [dict(goos=goos, goarch=goarch) for goos in build['goos'] for goarch in build['goarch']
                    if not any(rule.get('goos') == goos and rule.get('goarch') == goarch for rule in build.get('ignore', []))]
-        if len(targets) != 5:
+        if {(item['goos'], item['goarch']) for item in targets} != set(release_targets()):
             raise RuntimeError('The handoff expects the existing five-platform release matrix')
+        targets = [item for item in targets if (item['goos'], item['goarch']) in self.targets]
         date = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         stamp = int(datetime.now(timezone.utc).timestamp())
         payloads = [record for record in self.input['files'] if record['path'].startswith(('LICENSE', 'README', 'deploy/'))
@@ -416,8 +431,8 @@ class Build:
                 self.build_runtime(arch)
 
         tasks = [lambda target=target: program_and_image(target) for target in targets]
-        tasks += [lambda arch=arch: runtime(arch) for arch in ('amd64', 'arm64')]
-        self.parallel(tasks, jobs=7)
+        tasks += [lambda arch=arch: runtime(arch) for arch in self.runtime_arches]
+        self.parallel(tasks, jobs=len(tasks))
 
     def verify_native(self):
         native = self.binaries[('linux', {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()])]
@@ -628,11 +643,12 @@ def main():
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--jobs', default='auto', help='Maximum parallel Go builds; Docker runs alongside within its resource budget (default: auto)')
+    parser.add_argument('--target', choices=('all', 'linux/amd64'), default='all', help='Release target scope (default: all)')
     args = parser.parse_args()
     if args.output.resolve() == args.bundle.resolve() or args.bundle.resolve() in args.output.resolve().parents:
         parser.error('--output must be outside the immutable handoff folder')
     try:
-        build = Build(args.bundle, args.output, args.jobs)
+        build = Build(args.bundle, args.output, args.jobs, args.target)
     except Exception as exc:
         args.output.mkdir(parents=True, exist_ok=True)
         failed = args.output / ('sub2api_FAILED_return_' + uuid.uuid4().hex[:12] + '.zip')

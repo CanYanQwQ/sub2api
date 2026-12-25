@@ -14,7 +14,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from build import verify_binary
-from common import load_json, relative_path, sha256
+from common import load_json, relative_path, release_targets, sha256
 from image_archive import MAX_IMAGE_BYTES, verify_saved_image
 
 
@@ -149,7 +149,9 @@ def verify_runtime(path, architecture, pinned_commit):
         raise ValueError('Runtime architecture or pinned source mismatch')
 
 
-def verify(path, source_manifest):
+def verify(path, source_manifest, target='all'):
+    expected_targets = set(release_targets(target))
+    expected_arches = {arch for goos, arch in expected_targets if goos == 'linux'}
     expected = load_json(source_manifest)
     source_hashes = {item['path']: item['sha256'] for item in expected['files']}
     pinned = re.search(r'^ARG TOSUB2_COMMIT=([a-f0-9]{40})$',
@@ -175,16 +177,18 @@ def verify(path, source_manifest):
             raise ValueError('This is a FAILED diagnostic package, not a release')
         if any(report.get(key) != expected.get(key) for key in ('version', 'sourceCommit', 'upstreamCommit')):
             raise ValueError('Version, source commit or upstream commit mismatch')
+        if report.get('target', 'all') != target:
+            raise ValueError('Returned target scope differs from the explicitly requested target')
         items, images = report['artifacts'], report['images']
-        if len(items) != 7 or len(images) != 2:
-            raise ValueError('Expected five programs, two runtime assets and two images')
+        if len(items) != len(expected_targets) + len(expected_arches) or len(images) != len(expected_arches):
+            raise ValueError('Expected the exact program, runtime and image counts for the requested target')
         targets = {(item['goos'], item['goarch']) for item in items if item.get('component') != 'reauth'}
-        if targets != {('linux', 'amd64'), ('linux', 'arm64'), ('windows', 'amd64'), ('darwin', 'amd64'), ('darwin', 'arm64')}:
-            raise ValueError('The five-platform matrix is incomplete')
-        if {item['goarch'] for item in items if item.get('component') == 'reauth'} != {'amd64', 'arm64'}:
+        if targets != expected_targets:
+            raise ValueError('The requested program target matrix is incomplete or contains extra platforms')
+        if {item['goarch'] for item in items if item.get('component') == 'reauth'} != expected_arches:
             raise ValueError('Re-login runtime assets are incomplete')
         origins = report.get('runtimeOrigins', [])
-        if len(origins) != 2 or {item['architecture'] for item in origins} != {'amd64', 'arm64'}:
+        if len(origins) != len(expected_arches) or {item['architecture'] for item in origins} != expected_arches:
             raise ValueError('Re-login build provenance is incomplete')
         if any(item.get('mode') != 'local-build' or item.get('sourceCommit') != expected['sourceCommit'] for item in origins):
             raise ValueError('All re-login runtimes must be newly built from this source')
@@ -222,7 +226,7 @@ def verify(path, source_manifest):
         image_names, image_architectures = set(), set()
         for item in images:
             arch, name = item['goarch'], item['name']
-            if arch not in ('amd64', 'arm64') or arch in image_architectures or name != f'sub2api_{expected["version"]}_{arch}.docker.tar':
+            if arch not in expected_arches or arch in image_architectures or name != f'sub2api_{expected["version"]}_{arch}.docker.tar':
                 raise ValueError('Invalid Docker image matrix or filename')
             image_architectures.add(arch)
             image_names.add(name)
@@ -252,7 +256,7 @@ def verify(path, source_manifest):
                     'frontend-install', 'frontend-regressions', 'frontend-build', 'native-version', 'native-reload-protocol',
                     'migrate-clean-database', 'migrate-clean-database-again', 'validate-clean-database', 'reauth-native-smoke'}
         required.update('build-' + goos + '-' + arch for goos, arch in targets)
-        required.update(stage + '-' + arch for stage in ('reauth-build', 'image-build', 'image-smoke', 'image-save') for arch in ('amd64', 'arm64'))
+        required.update(stage + '-' + arch for stage in ('reauth-build', 'image-build', 'image-smoke', 'image-save') for arch in expected_arches)
         if not required <= set(commands):
             raise ValueError('Required test, fresh-build or image-smoke stages are missing')
         test_manifest = load_json(Path(source_manifest).parent / 'source/tools/release-handoff/test-manifest.json')
@@ -268,8 +272,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('zip', type=Path)
     parser.add_argument('--source-manifest', type=Path, required=True)
+    parser.add_argument('--target', choices=('all', 'linux/amd64'), default='all', help='Expected release scope; never inferred from the returned manifest')
     args = parser.parse_args()
-    verify(args.zip, args.source_manifest)
+    verify(args.zip, args.source_manifest, args.target)
 
 
 if __name__ == '__main__':

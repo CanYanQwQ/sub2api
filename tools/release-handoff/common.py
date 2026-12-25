@@ -5,6 +5,16 @@ from pathlib import Path, PurePosixPath
 import shlex
 
 
+def release_targets(target='all'):
+    targets = (('linux', 'amd64'), ('linux', 'arm64'), ('windows', 'amd64'),
+               ('darwin', 'amd64'), ('darwin', 'arm64'))
+    if target == 'all':
+        return targets
+    if target == 'linux/amd64':
+        return (('linux', 'amd64'),)
+    raise ValueError('Target must be all or linux/amd64')
+
+
 def sha256(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
