@@ -1446,6 +1446,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			//     覆盖（Store(nil)），因为 OpenAI 上游对该帧实际不传
 			//     service_tier 时按 default 处理，billing 应如实反映。
 			if policyErr == nil && blocked == nil && isResponseCreate {
+				var injectionErr error
+				out, injectionErr = s.injectGatewayAccountWSPrompt(ctx, c, account, model, out)
+				if injectionErr != nil {
+					return out, nil, injectionErr
+				}
 				if err := regionalMeterValidatePayload(ctx, out); err != nil {
 					return out, nil, err
 				}
@@ -1507,6 +1512,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			admissionErr,
 		)
 		return admissionErr
+	}
+	firstClientMessage, err = s.injectGatewayAccountWSPrompt(ctx, c, latest, gjson.GetBytes(firstClientMessage, "model").String(), firstClientMessage)
+	if err != nil {
+		return err
 	}
 	if err := s.acquireOpenAIRPMForSend(ctx, latest); err != nil {
 		return err

@@ -546,6 +546,19 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			return nil, err
 		}
 	}
+	if scope, _ := ctx.Value(gatewayPromptInjectionContextKey{}).(*gatewayPromptInjectionScope); scope != nil {
+		originalPayload := payloadAsJSONBytes(payload)
+		injectedPayload, injectionErr := s.injectGatewayAccountWSPrompt(ctx, c, account, mappedModel, originalPayload)
+		if injectionErr != nil {
+			return nil, injectionErr
+		}
+		if !bytes.Equal(originalPayload, injectedPayload) {
+			if err := decodeOpenAIJSONUseNumber(injectedPayload, &payload); err != nil {
+				return nil, err
+			}
+			payloadBytes = -1
+		}
+	}
 	if err := checkBeforeWrite(); err != nil {
 		return nil, err
 	}

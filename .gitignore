@@ -280,6 +280,7 @@ tools/local-worker/
 # Public personal-maintenance documentation.
 !docs/personal-maintenance.md
 !docs/upstream-baseline.md
+!docs/prompt-injection.md
 
 # Private deployment data and credentials; tracked fixtures remain tracked.
 __pycache__/

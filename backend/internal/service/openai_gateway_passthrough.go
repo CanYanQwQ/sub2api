@@ -700,7 +700,11 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 ) (*http.Request, error) {
 	defer requesttiming.Observe(ctx, "build_upstream_request")()
 	if account.IsSIWCEnabled() {
-		return s.buildSIWCRequest(ctx, c, body, token)
+		req, err := s.buildSIWCRequest(ctx, c, body, token)
+		if err != nil {
+			return nil, err
+		}
+		return s.injectGatewayAccountPromptRequest(c, account, req)
 	}
 	if codexAccountIdentitySource(c, account).IsExcelOAuth() {
 		return nil, errExcelOAuthRouteUnavailable
@@ -886,12 +890,12 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	s.pinBoundCodexTicketHarvestIdentity(req, account)
 
 	if account.IsCopilotSDKEnabled() {
-		return req, nil
+		return s.injectGatewayAccountPromptRequest(c, account, req)
 	}
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
-	return withDeepseekWireFiles(req, account, APIProtocolResponses, body), nil
+	return s.injectGatewayAccountPromptRequest(c, account, withDeepseekWireFiles(req, account, APIProtocolResponses, body))
 }
 
 func stripOpenAILegacyResponsesBeta(headers http.Header) {

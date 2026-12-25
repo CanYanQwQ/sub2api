@@ -271,6 +271,11 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// Mistral answers 400 for efforts outside the model allow-list. Every caller
 	// already normalizes; this keeps any future CC send path safe as well.
 	body = enforceMistralChatReasoningEffort(account, body)
+	var injectionErr error
+	body, injectionErr = s.injectGatewayAccountPrompt(ctx, c, account, "chat", extractOpenAICodexTicketModel(body), body)
+	if injectionErr != nil {
+		return nil, injectionErr
+	}
 	// Check after every conversion and account model mapping, including hidden
 	// reasoning replay and the provider-specific placeholders added above.
 	if err := s.checkAPIKeyLongContextBeforeSend(context.WithoutCancel(ctx), c, body, extractOpenAICodexTicketModel(body)); err != nil {

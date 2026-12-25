@@ -2250,6 +2250,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		upstreamPayload, injectionErr := s.injectGatewayAccountWSPrompt(ctx, c, latest, extractOpenAICodexTicketModel(upstreamPayload), upstreamPayload)
+		if injectionErr != nil {
+			return nil, injectionErr
+		}
 		if err := s.acquireOpenAIRPMForSend(ctx, latest); err != nil {
 			return nil, err
 		}

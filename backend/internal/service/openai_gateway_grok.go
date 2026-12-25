@@ -111,6 +111,10 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	upstreamStart := time.Now()
 	var resp *http.Response
 	for attempt := 0; ; attempt++ {
+		patchedBody, err = s.injectGatewayAccountPrompt(ctx, c, account, "responses", upstreamModel, patchedBody)
+		if err != nil {
+			return nil, err
+		}
 		if err := s.checkAPIKeyLongContextBeforeSend(ctx, c, patchedBody, upstreamModel); err != nil {
 			return nil, err
 		}

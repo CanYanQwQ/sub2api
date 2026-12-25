@@ -292,6 +292,10 @@ func (r *openAIWSAgentRecovery) begin(account *Account, source, payload []byte, 
 		model = initial.model
 	}
 	ctx := r.service.WithOpenAIAgentMessageRecovery(r.ctx, r.c, source, r.session, model)
+	validationPayload, err := gatewayPromptInjectionValidationBody(ctx, account, payload)
+	if err != nil {
+		return err
+	}
 	if r.protected != nil {
 		if r.protected.nativeAccountID != account.ID {
 			return openAIAgentRecoveryRefusal(ctx, "route_identity")
@@ -366,8 +370,8 @@ func (r *openAIWSAgentRecovery) begin(account *Account, source, payload []byte, 
 			r.request.owner != nil || len(r.request.items) != 0 || r.request.preservesHistory() ||
 			proof.previous != previous || r.request.previousResponseID != previous ||
 			gjson.GetBytes(source, "store").Type != gjson.False || gjson.GetBytes(payload, "previous_response_id").Exists() ||
-			proof.sourceInput != openAIAgentRecoveryInputDigest(source) || proof.sourceControls != openAI409ControlsDigest(source) || proof.input != openAIAgentRecoveryInputDigest(payload) ||
-			proof.controls != openAI409ControlsDigest(payload) {
+			proof.sourceInput != openAIAgentRecoveryInputDigest(source) || proof.sourceControls != openAI409ControlsDigest(source) || proof.input != openAIAgentRecoveryInputDigest(validationPayload) ||
+			proof.controls != openAI409ControlsDigest(validationPayload) {
 			return openAIWSWireRefusal(ctx, "ws_projection_integrity", source, payload)
 		}
 		if account.IsOpenAIOAuth() && (r.request.disallowLearning || r.request.userID <= 0 || r.request.keyID <= 0 ||

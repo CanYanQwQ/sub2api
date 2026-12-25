@@ -1,4 +1,5 @@
 import fundsLedger from './fundsLedger'
+import promptInjection from './promptInjection'
 import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
 import subsiteAdmin from './subsiteAdmin'
@@ -66,6 +67,7 @@ import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
 
 export default {
+  promptInjection,
  subsiteAdmin,companySites,
  teams,
   loadBalancer,

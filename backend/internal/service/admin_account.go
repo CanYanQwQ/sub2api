@@ -533,6 +533,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err := ValidateAccountProbePenaltyExtra(accountExtra); err != nil {
 		return nil, err
 	}
+	if err := ValidateAccountPromptInjectionExtra(accountExtra); err != nil {
+		return nil, err
+	}
 	if err := validateOpenAINativeHTTPOptions(input.Platform, input.Type, accountExtra); err != nil {
 		return nil, err
 	}
@@ -643,6 +646,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if input == nil {
 		return nil, ErrAccountNilInput
 	}
+	input.Extra = accountPromptInjectionWritableExtra(ctx, input.Extra)
 	if err := ValidateGatewayAccountIdentity(input.Platform, input.Type, input.Credentials); err != nil {
 		return nil, err
 	}
@@ -656,6 +660,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		return nil, err
 	}
 	if err := ValidateAccountProbePenaltyExtra(input.Extra); err != nil {
+		return nil, err
+	}
+	if err := ValidateAccountPromptInjectionExtra(input.Extra); err != nil {
 		return nil, err
 	}
 	if err := s.ApplyOAuthAutoConfig(ctx, input); err != nil {
@@ -822,6 +829,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	input.Extra = accountPromptInjectionWritableExtra(ctx, input.Extra)
 	if input.Platform != "" && input.Platform != PlatformGateway && s.entClient != nil && dbent.TxFromContext(ctx) == nil {
 		return s.scopedAdminTransaction(ctx, id, false, func(txctx context.Context) (*Account, error) {
 			return s.UpdateAccount(txctx, id, input)
@@ -842,6 +850,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		return nil, err
 	}
 	if err := ValidateAccountProbePenaltyExtra(input.Extra); err != nil {
+		return nil, err
+	}
+	if err := ValidateAccountPromptInjectionExtra(input.Extra); err != nil {
 		return nil, err
 	}
 	if err := ValidateGroupAllowedModels(input.GroupAllowedModels); err != nil {
@@ -1397,6 +1408,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 // UpdateAccountExtra 仅对 Extra JSONB 做 key 级合并，避免覆盖其它运行态键
 // （如 model_rate_limits / passive_usage_* 等）。
 func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, updates map[string]any) error {
+	updates = accountPromptInjectionWritableExtra(ctx, updates)
 	// Ordinary partial saves cannot write server-owned quality isolation.
 	// Dedicated quality restore/runtime paths use their own transaction/UpdateExtra.
 	updates = maps.Clone(updates)
@@ -1410,6 +1422,9 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		return err
 	}
 	if err := ValidateAccountProbePenaltyExtra(updates); err != nil {
+		return err
+	}
+	if err := ValidateAccountPromptInjectionExtra(updates); err != nil {
 		return err
 	}
 	if hasExcelBPSProxyUpdates(updates) {
@@ -1529,6 +1544,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 // BulkUpdateAccounts updates multiple accounts in one request.
 // It merges credentials/extra keys instead of overwriting the whole object.
 func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUpdateAccountsInput) (*BulkUpdateAccountsResult, error) {
+	input.Extra = accountPromptInjectionWritableExtra(ctx, input.Extra)
 	if err := ValidateModelWhitelistAutoSyncExtra(input.Extra); err != nil {
 		return nil, err
 	}
@@ -1536,6 +1552,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return nil, err
 	}
 	if err := ValidateAccountProbePenaltyExtra(input.Extra); err != nil {
+		return nil, err
+	}
+	if err := ValidateAccountPromptInjectionExtra(input.Extra); err != nil {
 		return nil, err
 	}
 	// Managed probe/session state may only enter through dedicated typed endpoints.

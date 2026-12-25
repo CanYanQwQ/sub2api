@@ -7,6 +7,7 @@ export const SMART_OPS_MENU_ITEMS = [
   { path: '/admin/account-quality', label: 'qualityOps.title' },
   { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
   { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },
+  { path: '/admin/prompt-injection', label: 'promptInjection.title' },
   { path: '/admin/pelican-tests', label: 'pelicanTests.title' },
   { path: '/admin/group-cache-tests', label: 'admin.groupCacheTest.title' },
   { path: '/admin/request-captures', label: 'admin.requestCapture.title' },

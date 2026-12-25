@@ -790,6 +790,12 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	for {
+		if account.Platform == PlatformGrok {
+			body, err = s.injectGatewayAccountPrompt(ctx, c, account, "responses", actualModel, body)
+			if err != nil {
+				return nil, err
+			}
+		}
 		upstreamReq, buildErr := buildUpstreamRequest(body)
 		if buildErr != nil {
 			return nil, buildErr

@@ -8,6 +8,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  routes: [] as Array<Record<string, any>>,
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -38,13 +39,16 @@ const appStore = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   createWebHistory: vi.fn(() => ({})),
-  createRouter: vi.fn(() => ({
-    beforeEach: vi.fn((guard: NavigationGuard) => {
-      routerHarness.guard = guard
-    }),
-    afterEach: vi.fn(),
-    onError: vi.fn(),
-  })),
+  createRouter: vi.fn((options: { routes: Array<Record<string, any>> }) => {
+    routerHarness.routes = options.routes
+    return {
+      beforeEach: vi.fn((guard: NavigationGuard) => {
+        routerHarness.guard = guard
+      }),
+      afterEach: vi.fn(),
+      onError: vi.fn(),
+    }
+  }),
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -126,6 +130,28 @@ describe('feature route guard', () => {
     appStore.publicSettingsLoaded = false
     appStore.cachedPublicSettings = null
     appStore.fetchPublicSettings.mockReset()
+  })
+
+  it('requires an administrator for the registered prompt injection page', async () => {
+    const route = routerHarness.routes.find(item => item.path === '/admin/prompt-injection')!
+    expect(route.meta).toMatchObject({ requiresAuth: true, requiresAdmin: true })
+    const user = runGuard(route.meta, route.path, route.name)
+    await user.navigation
+    expect(user.next).toHaveBeenCalledWith('/dashboard')
+    authStore.isObserver = true
+    authStore.canManageAccounts = true
+    const observer = runGuard(route.meta, route.path, route.name)
+    await observer.navigation
+    expect(observer.next).toHaveBeenCalledWith('/dashboard')
+    authStore.isAuthenticated = false
+    const anonymous = runGuard(route.meta, route.path, route.name)
+    await anonymous.navigation
+    expect(anonymous.next).toHaveBeenCalledWith({ path: '/login', query: { redirect: route.path } })
+    authStore.isAuthenticated = true
+    authStore.isAdmin = true
+    const administrator = runGuard(route.meta, route.path, route.name)
+    await administrator.navigation
+    expect(administrator.next).toHaveBeenCalledWith()
   })
 
   it('allows anonymous leaderboard access only when explicitly enabled, including backend mode', async () => {

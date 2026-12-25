@@ -509,6 +509,12 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		}
 		return noop, openAIAgentRecoveryRefusal(ctx, "body_unreadable")
 	}
+	// Only an exact, request-private server transformation can be reversed for
+	// validation. The actual outgoing body and its routing identity stay intact.
+	validationBody, err := gatewayPromptInjectionValidationBody(req.Context(), account, body)
+	if err != nil {
+		return noop, err
+	}
 	expectedInput, expectedControls := request.inputDigest, request.replayControlsDigest
 	expectedFingerprints, fingerprintSource := request.controlFingerprints, "original_replay"
 	if request.nativeReplayPrepared && !request.omittedHistory {
@@ -517,7 +523,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		}
 		expectedInput = request.nativeInputDigest
 		if request.nativeInstructions != "" {
-			instructions := gjson.GetBytes(body, "instructions")
+			instructions := gjson.GetBytes(validationBody, "instructions")
 			if instructions.Type != gjson.String || instructions.String() != request.nativeInstructions {
 				return noop, openAIAgentRecoveryRefusal(ctx, "input_integrity")
 			}
@@ -534,7 +540,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		expectedInput, expectedControls = request.oauthInputDigest, request.oauthControlsDigest
 		expectedFingerprints, fingerprintSource = request.oauthFingerprints, "oauth_replay"
 	}
-	if request.preservesHistory() && openAIAgentRecoveryInputDigest(body) != expectedInput {
+	if request.preservesHistory() && openAIAgentRecoveryInputDigest(validationBody) != expectedInput {
 		if request.omittedHistory {
 			logger.FromContext(ctx).Warn("openai.encrypted_history_409_refused", zap.String("stage", "input_integrity"))
 		}
@@ -543,7 +549,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 	if request.omittedHistory {
 		previousResponsePresent := gjson.GetBytes(body, "previous_response_id").Exists()
 		conversationPresent := gjson.GetBytes(body, "conversation").Exists()
-		controlsDigestChanged := openAI409ControlsDigest(body) != expectedControls
+		controlsDigestChanged := openAI409ControlsDigest(validationBody) != expectedControls
 		if previousResponsePresent || conversationPresent || controlsDigestChanged {
 			report := openAI409ControlDiagnostic(body, expectedFingerprints, fingerprintSource, controlsDigestChanged, previousResponsePresent, conversationPresent)
 			return noop, openAIRecoveryControlsWireRefusal(ctx, report)
@@ -552,7 +558,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 	if request.previousResponseID != "" && gjson.GetBytes(body, "previous_response_id").String() != request.previousResponseID {
 		return noop, openAIAgentRecoveryError("owner_unavailable")
 	}
-	items := openAIAgentRecoveryItemDigests(body)
+	items := openAIAgentRecoveryItemDigests(validationBody)
 	if len(items) != len(request.items) {
 		if request.owner != nil || request.preservesHistory() {
 			return noop, openAIAgentRecoveryError("wire_changed")

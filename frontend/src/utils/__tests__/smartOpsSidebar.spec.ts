@@ -14,6 +14,7 @@ describe('smart operations sidebar visibility', () => {
       '/admin/channel-config',
       '/admin/account-quality',
       '/admin/token-guard-v2',
+      '/admin/prompt-injection',
       '/admin/pelican-tests',
       '/admin/usage-discount',
       '/admin/load-balancer',

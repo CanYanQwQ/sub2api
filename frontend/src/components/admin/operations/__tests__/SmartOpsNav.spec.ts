@@ -14,7 +14,7 @@ const authFixture = vi.hoisted(() => ({ store: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authFixture.store }))
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
-  '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
+  '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/prompt-injection', '/admin/pelican-tests', '/admin/group-cache-tests']
 const adminTabs = ['/admin/ai-ops', '/admin/usage-discount', '/admin/load-balancer', '/admin/collaboration', '/admin/oauth-apps']
 
 async function mountAt(path: string) {
@@ -99,6 +99,7 @@ describe('SmartOpsNav', () => {
     const wrapper = await mountAt('/admin/pelican-tests')
     for (const path of adminTabs) expect(hrefs(wrapper)).not.toContain(path)
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
+    expect(hrefs(wrapper)).not.toContain('/admin/prompt-injection')
   })
 
   it('hides only the discount preview tab in simple mode', async () => {
@@ -120,6 +121,18 @@ describe('SmartOpsNav', () => {
     await nextTick()
     expect(wrapper.find('a[href="/admin/ai-ops"] + [data-testid="new-feature-badge"]').exists()).toBe(false)
     expect(entry.classes()).not.toContain('pr-16')
+  })
+
+  it('shares the prompt injection announcement and keeps it independent of other features', async () => {
+    const first = await mountAt('/admin/prompt-injection')
+    const second = await mountAt('/admin/auto-config')
+    const selector = 'a[href="/admin/prompt-injection"] + [data-testid="new-feature-badge"]'
+    expect(first.get('a[aria-current="page"]').text()).toBe('promptInjection.title')
+    await first.get(selector).trigger('click')
+    expect(second.find(selector).exists()).toBe(false)
+    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.promptInjection)).toBe(true)
+    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.aiOpsCodex)).toBe(false)
+    first.unmount(); second.unmount()
   })
 
   it('keeps the discount preview announcement independent and persistent', async () => {

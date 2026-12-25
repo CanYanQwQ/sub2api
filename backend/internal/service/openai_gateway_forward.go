@@ -2305,7 +2305,11 @@ func shouldAdaptDeepSeekResponsesClientTools(account *Account, body []byte, comp
 func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token string, isStream bool, promptCacheKey string, isCodexCLI bool) (*http.Request, error) {
 	defer requesttiming.Observe(ctx, "build_upstream_request")()
 	if account.IsSIWCEnabled() {
-		return s.buildSIWCRequest(ctx, c, body, token)
+		req, err := s.buildSIWCRequest(ctx, c, body, token)
+		if err != nil {
+			return nil, err
+		}
+		return s.injectGatewayAccountPromptRequest(c, account, req)
 	}
 	if codexAccountIdentitySource(c, account).IsExcelOAuth() {
 		return nil, errExcelOAuthRouteUnavailable
@@ -2517,7 +2521,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
-	return withDeepseekWireFiles(req, account, APIProtocolResponses, body), nil
+	return s.injectGatewayAccountPromptRequest(c, account, withDeepseekWireFiles(req, account, APIProtocolResponses, body))
 }
 
 // codexIdentityOverrideUA 返回账号级显式配置的出站 User-Agent，供强制统一身份时作为覆写来源。

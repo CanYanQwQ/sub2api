@@ -591,6 +591,10 @@ func (s *OpenAIGatewayService) forwardGrokChatCompletionsViaResponses(
 	}
 	responsesBody = updatedBody
 
+	responsesBody, err = s.injectGatewayAccountPrompt(ctx, c, account, "responses", upstreamModel, responsesBody)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.checkAPIKeyLongContextBeforeSend(ctx, c, responsesBody, upstreamModel); err != nil {
 		return nil, err
 	}

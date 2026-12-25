@@ -261,6 +261,10 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository,
 
 // Create 创建账号
 func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (*Account, error) {
+	req.Extra = accountPromptInjectionWritableExtra(ctx, req.Extra)
+	if err := ValidateAccountPromptInjectionExtra(req.Extra); err != nil {
+		return nil, err
+	}
 	if err := ValidateGatewayAccountIdentity(req.Platform, req.Type, req.Credentials); err != nil {
 		return nil, err
 	}
@@ -389,9 +393,13 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 	ctx = withAccountStatusPreservation(ctx, req.Status == nil)
 	var requestedExtra map[string]any
 	if req.Extra != nil {
-		requestedExtra = *req.Extra
+		requestedExtra = accountPromptInjectionWritableExtra(ctx, *req.Extra)
+		req.Extra = &requestedExtra
 	}
 	ctx = withAccountExtraUpdateFields(ctx, requestedExtra)
+	if err := ValidateAccountPromptInjectionExtra(requestedExtra); err != nil {
+		return nil, err
+	}
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("get account: %w", err)

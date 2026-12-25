@@ -101,6 +101,8 @@ POST	/api/v1/admin/accounts/:id/persistent-probe	write	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/performance	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/performance/events	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/performance/release	write	admin	none	false	true	-
+GET	/api/v1/admin/accounts/:id/prompt-injection	read	admin	none	false	true	-
+GET	/api/v1/admin/accounts/:id/prompt-injection/models	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/recover-state	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/refresh	write	admin	none	true	true	accounts.refresh
 POST	/api/v1/admin/accounts/:id/refresh-tier	write	admin	none	true	true	-
@@ -163,6 +165,7 @@ GET	/api/v1/admin/accounts/opencode-go-usage/settings	read	admin	none	true	true	
 PUT	/api/v1/admin/accounts/opencode-go-usage/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/pelican-question	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/performance	write	admin	none	false	true	-
+PUT	/api/v1/admin/accounts/prompt-injection	write	admin	none	false	true	-
 POST	/api/v1/admin/accounts/setup-token-cookie-auth	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/sync/crs	write	admin	none	false	true	-
 POST	/api/v1/admin/accounts/sync/crs/preview	write	admin	none	false	true	-
