@@ -117,6 +117,7 @@ class Build:
         self.containers = []
         self.image_tags = []
         self.redactions = []
+        self.migration_env = {}
         self.lock = threading.Lock()
         self.cpus, self.memory = available_resources()
         self.test_jobs = parallel_budget(jobs, (self.cpus, int(self.memory * 0.8)))
@@ -338,11 +339,13 @@ class Build:
             'RECHARGE_LEADERBOARD_TEST_POSTGRES_DSN': dsn + '/leaderboard_fixture?sslmode=disable',
             'SUB2API_TEST_POSTGRES_DSN': dsn + '/repository_fixture?sslmode=disable',
             'SUB2API_TEST_REDIS_URL': f'redis://127.0.0.1:{redis_port}/0',
+        })
+        self.migration_env = {
             'DATABASE_HOST': '127.0.0.1', 'DATABASE_PORT': pg_port, 'DATABASE_USER': 'fixture',
             'DATABASE_PASSWORD': password, 'DATABASE_DBNAME': 'migration_fixture',
             'DATABASE_SSLMODE': 'disable', 'JWT_SECRET': secrets.token_hex(32),
-        })
-        self.redactions.append(self.env['JWT_SECRET'])
+        }
+        self.redactions.append(self.migration_env['JWT_SECRET'])
 
     def test(self):
         backend, frontend = self.work / 'backend', self.work / 'frontend'
@@ -438,9 +441,9 @@ class Build:
         native = self.binaries[('linux', {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()])]
         self.run('native-version', [native, '-version'])
         self.run('native-reload-protocol', [native, '-graceful-check'])
-        self.run('migrate-clean-database', [native, '-migrate-only'], env={'DATABASE_MIGRATION_MODE': 'apply'})
-        self.run('migrate-clean-database-again', [native, '-migrate-only'], env={'DATABASE_MIGRATION_MODE': 'apply'})
-        self.run('validate-clean-database', [native, '-check-migrations'], env={'DATABASE_MIGRATION_MODE': 'validate'})
+        self.run('migrate-clean-database', [native, '-migrate-only'], env={**self.migration_env, 'DATABASE_MIGRATION_MODE': 'apply'})
+        self.run('migrate-clean-database-again', [native, '-migrate-only'], env={**self.migration_env, 'DATABASE_MIGRATION_MODE': 'apply'})
+        self.run('validate-clean-database', [native, '-check-migrations'], env={**self.migration_env, 'DATABASE_MIGRATION_MODE': 'validate'})
         native_arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
         runtime_dir = self.run_dir / 'runtime-smoke'
         runtime_dir.mkdir()

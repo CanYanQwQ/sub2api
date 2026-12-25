@@ -49,7 +49,8 @@ def export(args):
     if private_configs & set(modes):
         raise ValueError('Remove real local configuration from Git before exporting: ' +
                          ', '.join(sorted(private_configs & set(modes))))
-    with tarfile.open(fileobj=io.BytesIO(git(root, 'archive', '--format=tar', commit))) as archive:
+    archive_bytes = git(root, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'archive', '--format=tar', commit)
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes)) as archive:
         for member in archive.getmembers():
             relative_path(member.name)
             target = source / member.name

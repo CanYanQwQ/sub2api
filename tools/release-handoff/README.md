@@ -30,6 +30,8 @@ python3 tools/release-handoff/export_source.py \
 
 输出目录必须是新的、位于仓库之外。脚本保留全部跟踪文件、校验与 Git 清单一致，不复制历史记录、忽略文件、`node_modules`、本地日志或数据库。源 ZIP 在该目录旁边生成。此命令不运行 Go、Node、Docker 构建。
 
+归档时关闭平台默认换行转换，避免 Windows 将 Git 中的 LF 测试夹具变成 CRLF；运行包输入摘要按相对 POSIX 路径排序，确保 Windows 与 Linux 校验一致。
+
 修改构建工具后也必须重新提交并导出源码，生成对应新提交的 `SOURCE_MANIFEST.json`；不能拿修改后的工具配合旧清单冒充同一份源码。
 
 这次需要的全部程序、重新登录运行包和 Docker 镜像都在朋友电脑重新构建。导出目录不携带历史成品，也没有导入历史成品的参数。
@@ -72,6 +74,8 @@ python3 source/tools/release-handoff/build.py \
 本次目标电脑为 Ryzen 7 9800X3D（8 核 16 线程）、48 GB RAM，SSD 剩余空间约 600 GB。资源充足时默认直接同时启动 5 个 Go 和 2 个运行包任务，尽可能全速在本机完成全部程序包、运行包和 Docker 镜像，同时保留全部质量门禁。Linux/WSL 应能看到 16 个逻辑 CPU 和充足内存，Docker 也要获得对应资源；脚本会打印真实可见量和不足提示，不会自行修改 WSL 或 Docker 设置。若 WSL/Docker 仅获分少量资源，先请电脑所有者确认是否提高分配。可手动用 `--jobs 1` 至 `--jobs 5` 降低 Go 任务并发，低内存时脚本会保护性下调并记录原因。
 
 脚本不调用 GitHub 发布 API，不启动或更新生产站点。它只创建带本次随机标记的 PostgreSQL 18.1、Redis 测试容器，端口随机映射到 `127.0.0.1`，结束时仅清理自己创建的容器、镜像标签和临时数据库。
+
+普通单元测试只接收专用测试 DSN；`DATABASE_*` 和临时 JWT 只传给迁移命令，避免覆盖配置默认值测试。PostgreSQL 使用 TCP 就绪检查，等待初始化临时进程退出后才创建测试库。
 
 门禁包含完整 Go unit 套件、嵌套收款模块、repository integration、全仓库 lint、指定前端回归和正式前端构建。`test-manifest.json` 中列出的关键用例必须实际通过，不能 skipped；其他环境专用跳过项保留在日志和 manifest 中，不得描述成已经测试。上游 IPv6、分站可空倍率、新迁移、实付排行榜、公开头像严格验证、管理路由权限策略覆盖、推理 ID、一键更新及回退均纳入验收。
 

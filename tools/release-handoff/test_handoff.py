@@ -1,16 +1,20 @@
 import hashlib
 import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 import zipfile
 from unittest.mock import Mock, patch
 
 from build import Build, graph_budget, parallel_budget, redact_text
 from common import relative_path, release_targets, runtime_inputs_digest, source_records, verify_source
+from export_source import export
 from image_archive import verify_saved_image
 from verify_return import parse_checksums, verify, verify_runtime
 
@@ -63,6 +67,46 @@ class SourceIntegrityTests(unittest.TestCase):
             encoded = json.dumps(records, sort_keys=True, separators=(',', ':')).encode()
             expected = hashlib.sha256(encoded).hexdigest()
             self.assertEqual(runtime_inputs_digest(root), expected)
+
+    def test_source_export_preserves_git_blob_lf_with_autocrlf_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / 'repository'
+            repository.mkdir()
+
+            def git(*args):
+                return subprocess.check_output([
+                    'git', '-C', str(repository), '-c', 'user.name=Handoff Fixture',
+                    '-c', 'user.email=handoff@example.test', '-c', 'commit.gpgsign=false',
+                    '-c', 'core.hooksPath=', *args], stderr=subprocess.PIPE)
+
+            git('init', '--quiet')
+            git('config', 'core.autocrlf', 'true')
+            fixture = b'event: message\ndata: {"fixture":true}\n\n'
+            contents = {
+                'fixtures/fixture.sse': fixture,
+                'tools/reauth-runtime/Dockerfile': b'FROM scratch\nCOPY fixtures/ /fixtures/\n',
+                'backend/cmd/server/VERSION': b'1.0.2\n',
+                'tools/release-handoff/README.md': b'# Build fixture\n',
+                'tools/release-handoff/AI_PROMPT.md': b'# Agent fixture\n',
+            }
+            for name, content in contents.items():
+                path = repository / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            git('add', '.')
+            git('commit', '--quiet', '-m', 'Add LF export fixture')
+            self.assertEqual(git('show', 'HEAD:fixtures/fixture.sse'), fixture)
+            commit = git('rev-parse', 'HEAD').decode().strip()
+            output = root / 'build-input'
+            with redirect_stdout(io.StringIO()):
+                export(SimpleNamespace(repository=repository, output=output, upstream_commit=commit))
+            self.assertEqual((output / 'source/fixtures/fixture.sse').read_bytes(), fixture)
+            manifest = json.loads((output / 'SOURCE_MANIFEST.json').read_text(encoding='utf-8'))
+            record = next(item for item in manifest['files'] if item['path'] == 'fixtures/fixture.sse')
+            self.assertEqual(record['sha256'], hashlib.sha256(fixture).hexdigest())
+            with zipfile.ZipFile(root / 'build-input.zip') as archive:
+                self.assertEqual(archive.read('build-input/source/fixtures/fixture.sse'), fixture)
 
 
 def tar_bytes(entries):
@@ -259,7 +303,38 @@ class BuildSafetyTests(unittest.TestCase):
         self.assertIn('-h', command)
         self.assertEqual(command[command.index('-h') + 1], '127.0.0.1')
         self.assertIs(readiness.call_args.kwargs['env'], build.env)
-        self.assertEqual(build.env['DATABASE_HOST'], '127.0.0.1')
+        self.assertEqual(build.migration_env['DATABASE_HOST'], '127.0.0.1')
+        self.assertEqual(build.migration_env['DATABASE_SSLMODE'], 'disable')
+        self.assertIn('SUB2API_TEST_POSTGRES_DSN', build.env)
+        self.assertIn('RECHARGE_LEADERBOARD_TEST_POSTGRES_DSN', build.env)
+        self.assertFalse(any(key.startswith('DATABASE_') or key == 'JWT_SECRET' for key in build.env))
+
+    def test_native_migration_environment_does_not_reach_other_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = Build.__new__(Build)
+            build.run_dir = build.artifacts = root
+            build.version = '1.0.2'
+            build.binaries = {('linux', 'amd64'): root / 'sub2api'}
+            build.migration_env = {'DATABASE_HOST': '127.0.0.1', 'DATABASE_SSLMODE': 'disable'}
+            build.run = Mock()
+            with tarfile.open(root / 'sub2api-reauth_1.0.2_linux_amd64.tar.gz', 'w:gz'):
+                pass
+            with patch('build.platform.machine', return_value='x86_64'):
+                build.verify_native()
+            modes = {
+                'migrate-clean-database': 'apply',
+                'migrate-clean-database-again': 'apply',
+                'validate-clean-database': 'validate',
+            }
+            for call in build.run.call_args_list:
+                name = call.args[0]
+                env = call.kwargs.get('env', {})
+                if name in modes:
+                    self.assertEqual(env, {**build.migration_env, 'DATABASE_MIGRATION_MODE': modes[name]})
+                else:
+                    self.assertNotIn('DATABASE_HOST', env)
+            self.assertNotIn('DATABASE_MIGRATION_MODE', build.migration_env)
 
     def test_redacts_url_credentials(self):
         for value in ('postgres://fixture:example-password@127.0.0.1:5432/db',
