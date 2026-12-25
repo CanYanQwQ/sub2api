@@ -123,7 +123,11 @@ func (s *PaymentService) GetRechargeLeaderboard(ctx context.Context) (*RechargeL
 		if loaded.Err != nil {
 			return nil, loaded.Err
 		}
-		return cloneRechargeLeaderboard(loaded.Val.(*RechargeLeaderboard)), nil
+		value, ok := loaded.Val.(*RechargeLeaderboard)
+		if !ok || value == nil {
+			return nil, fmt.Errorf("invalid recharge leaderboard result")
+		}
+		return cloneRechargeLeaderboard(value), nil
 	}
 }
 
@@ -180,7 +184,7 @@ func (s *PaymentService) loadRechargeLeaderboard(ctx context.Context, siteID int
 	if err != nil {
 		return nil, fmt.Errorf("query recharge leaderboard: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	result := &RechargeLeaderboard{Boards: []RechargeLeaderboardBoard{}, UpdatedAt: time.Now().UTC()}
 	for rows.Next() {
 		var currency, username, rawAmount string

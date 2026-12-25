@@ -28,7 +28,9 @@ func TestSettingsRechargeLeaderboardOptInRoundTrip(t *testing.T) {
 		require.Equal(t, enabled, public.RechargeLeaderboardEnabled)
 		injected, err := h.settingService.GetPublicSettingsForInjection(context.Background())
 		require.NoError(t, err)
-		require.Equal(t, enabled, injected.(*service.PublicSettingsInjectionPayload).RechargeLeaderboardEnabled)
+		payload, ok := injected.(*service.PublicSettingsInjectionPayload)
+		require.True(t, ok)
+		require.Equal(t, enabled, payload.RechargeLeaderboardEnabled)
 	}
 	check(false)
 	for _, enabled := range []bool{true, false} {
