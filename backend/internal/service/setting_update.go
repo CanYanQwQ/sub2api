@@ -571,6 +571,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// Model plaza feature switches + description
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
+	updates[SettingKeyRechargeLeaderboardEnabled] = strconv.FormatBool(settings.RechargeLeaderboardEnabled)
 	updates[SettingKeyModelPlazaMode] = normalizeModelPlazaMode(settings.ModelPlazaMode)
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
 	updates[SettingKeyModelPlazaPerformanceEnabled] = strconv.FormatBool(settings.ModelPlazaPerformanceEnabled)

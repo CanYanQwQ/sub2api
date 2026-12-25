@@ -19,6 +19,13 @@ describe('AppSidebar custom SVG styles', () => {
   })
 })
 
+describe('AppSidebar recharge leaderboard', () => {
+  it('adds the public page behind the opt-in feature flag', () => {
+    expect(componentSource).toContain('const flagRechargeLeaderboard = makeSidebarFlag(FeatureFlags.rechargeLeaderboard)')
+    expect(componentSource).toMatch(/path: '\/recharge-leaderboard'[^\n]*featureFlag: flagRechargeLeaderboard/)
+  })
+})
+
 describe('AppSidebar scroll position persistence', () => {
   it('binds a template ref to the sidebar nav element', () => {
     expect(componentSource).toContain('ref="sidebarNavRef"')

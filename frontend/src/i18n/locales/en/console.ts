@@ -8,6 +8,7 @@ import loadBalancer from './loadBalancer'
 import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
+import rechargeLeaderboard from './rechargeLeaderboard'
 import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
@@ -71,6 +72,7 @@ export default {
   videoTasks,
   connectHub,
   billing,
+  rechargeLeaderboard,
   errorInsights,
   imageUsage,
   coupon,

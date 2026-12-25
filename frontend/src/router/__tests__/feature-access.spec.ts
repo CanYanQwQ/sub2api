@@ -31,6 +31,7 @@ const appStore = vi.hoisted(() => ({
     subscription_enabled?: boolean
     support_ticket_enabled?: boolean
     custom_menu_items?: []
+    recharge_leaderboard_enabled?: boolean
   },
   fetchPublicSettings: vi.fn(),
 }))
@@ -125,6 +126,30 @@ describe('feature route guard', () => {
     appStore.publicSettingsLoaded = false
     appStore.cachedPublicSettings = null
     appStore.fetchPublicSettings.mockReset()
+  })
+
+  it('allows anonymous leaderboard access only when explicitly enabled, including backend mode', async () => {
+    authStore.isAuthenticated = false
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { recharge_leaderboard_enabled: true }
+    appStore.backendModeEnabled = true
+    const publicPage = runGuard({ requiresAuth: false }, '/recharge-leaderboard', 'RechargeLeaderboard')
+    await publicPage.navigation
+    expect(publicPage.next).toHaveBeenCalledWith()
+    for (const enabled of [false, undefined]) {
+      appStore.cachedPublicSettings = { recharge_leaderboard_enabled: enabled }
+      const disabled = runGuard({ requiresAuth: false }, '/recharge-leaderboard', 'RechargeLeaderboard')
+      await disabled.navigation
+      expect(disabled.next).toHaveBeenCalledWith('/home')
+    }
+  })
+
+  it('fails closed if leaderboard settings cannot be loaded', async () => {
+    authStore.isAuthenticated = false
+    appStore.fetchPublicSettings.mockRejectedValue(new Error('Synthetic unavailable'))
+    const page = runGuard({ requiresAuth: false }, '/recharge-leaderboard', 'RechargeLeaderboard')
+    await page.navigation
+    expect(page.next).toHaveBeenCalledWith('/home')
   })
 
   it('allows observers own usage in backend mode without opening other user or admin pages', async () => {

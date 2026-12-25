@@ -241,6 +241,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 
 		// Model plaza feature (default disabled; opt-in, public unless require_auth)
 		SettingKeyModelPlazaEnabled:            "false",
+		SettingKeyRechargeLeaderboardEnabled:   "false",
 		SettingKeyModelPlazaMode:               ModelPlazaModeV1,
 		SettingKeyModelPlazaRequireAuth:        "false",
 		SettingKeyModelPlazaPerformanceEnabled: "false",
@@ -943,6 +944,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 
 	// Model plaza feature (default: disabled; strict true)
 	result.ModelPlazaEnabled = settings[SettingKeyModelPlazaEnabled] == "true"
+	result.RechargeLeaderboardEnabled = settings[SettingKeyRechargeLeaderboardEnabled] == "true"
 	result.ModelPlazaMode = normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode])
 	result.ModelPlazaRequireAuth = settings[SettingKeyModelPlazaRequireAuth] == "true"
 	result.ModelPlazaPerformanceEnabled = settings[SettingKeyModelPlazaPerformanceEnabled] == "true"

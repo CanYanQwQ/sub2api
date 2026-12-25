@@ -127,6 +127,12 @@ export default {
         publicTransit: {
           title: '公开资料出口', description: '开放标准公开快照接口，并可选开放可视化页面。', configureLink: '打开公开资料页面', previewLink: '在后台预览', apiEnabled: '公开资料接口', apiEnabledHint: '公开目录中的分组名称、模型、价格、缓存命中和可用性。启用前请检查公开名称。', pageEnabled: '公开资料页面', pageEnabledHint: '开放 /public/transit 给访客访问。'
         },
+        rechargeLeaderboard: {
+          title: '充值排行榜',
+          description: '按网站支付充值的实际支付净额排名，成功退款扣除，不同币种分别统计。',
+          enabled: '启用充值排行榜',
+          enabledHint: '默认关闭。开启后游客无需登录即可查看脱敏名称和充值金额；手动加款、兑换码、赠送额度和订阅订单不计入。关闭后接口也停止提供榜单。'
+        },
         modelPlaza: {
           title: '模型广场',
           description: '展示可用模型和价格，支持按分组或按模型浏览。默认关闭。',

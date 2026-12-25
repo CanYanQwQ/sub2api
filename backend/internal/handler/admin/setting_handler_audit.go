@@ -698,6 +698,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaEnabled != after.ModelPlazaEnabled {
 		changed = append(changed, "model_plaza_enabled")
 	}
+	if before.RechargeLeaderboardEnabled != after.RechargeLeaderboardEnabled {
+		changed = append(changed, service.SettingKeyRechargeLeaderboardEnabled)
+	}
 	if before.ModelPlazaMode != after.ModelPlazaMode {
 		changed = append(changed, service.SettingKeyModelPlazaMode)
 	}

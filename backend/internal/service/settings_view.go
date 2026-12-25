@@ -262,6 +262,7 @@ type SystemSettings struct {
 	APIKeyGroupQualityRoutingEnabled bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
+	RechargeLeaderboardEnabled   bool                       `json:"recharge_leaderboard_enabled"`
 	ModelPlazaEnabled            bool                       `json:"model_plaza_enabled"`
 	ModelPlazaMode               string                     `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        bool                       `json:"model_plaza_require_auth"`
@@ -509,10 +510,11 @@ type PublicSettings struct {
 	APIKeyMultiGroupEnabled bool `json:"api_key_multi_group_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
-	ModelPlazaEnabled       bool   `json:"model_plaza_enabled"`
-	ModelPlazaMode          string `json:"model_plaza_mode"`
-	ModelPlazaRequireAuth   bool   `json:"model_plaza_require_auth"`
-	PluginManagementEnabled bool   `json:"plugin_management_enabled"`
+	RechargeLeaderboardEnabled bool   `json:"recharge_leaderboard_enabled"`
+	ModelPlazaEnabled          bool   `json:"model_plaza_enabled"`
+	ModelPlazaMode             string `json:"model_plaza_mode"`
+	ModelPlazaRequireAuth      bool   `json:"model_plaza_require_auth"`
+	PluginManagementEnabled    bool   `json:"plugin_management_enabled"`
 
 	// Support tickets ("网站工单") feature switch
 	SupportTicketEnabled bool `json:"support_ticket_enabled"`

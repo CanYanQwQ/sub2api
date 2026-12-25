@@ -172,6 +172,16 @@ describe('HomeView compact mode', () => {
     expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
   })
 
+  it.each([true, false])('exposes the recharge leaderboard to guests in compact mode: %s', (compact) => {
+    const wrapper = mountHome({ compact_home_enabled: compact, recharge_leaderboard_enabled: true })
+    expect(wrapper.findAllComponents(RouterLinkStub).some(link => link.props('to') === '/recharge-leaderboard')).toBe(true)
+  })
+
+  it.each([undefined, false])('hides the recharge leaderboard unless explicitly enabled: %s', (enabled) => {
+    const wrapper = mountHome({ compact_home_enabled: true, recharge_leaderboard_enabled: enabled })
+    expect(wrapper.findAllComponents(RouterLinkStub).some(link => link.props('to') === '/recharge-leaderboard')).toBe(false)
+  })
+
   it('hides the model plaza link when the feature is disabled', () => {
     const wrapper = mountHome({
       compact_home_enabled: true,

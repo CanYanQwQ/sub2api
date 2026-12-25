@@ -127,6 +127,12 @@ export default {
         publicTransit: {
           title: 'Public Transit Export', description: 'Expose a standard public snapshot API and optional visual page.', configureLink: 'Open public data page', previewLink: 'Preview in admin', apiEnabled: 'Public data API', apiEnabledHint: 'Publishes group names, models, prices, cache hits and availability. Check display names before enabling.', pageEnabled: 'Public data page', pageEnabledHint: 'Expose /public/transit for visitors.'
         },
+        rechargeLeaderboard: {
+          title: 'Recharge Leaderboard',
+          description: 'Rank completed website balance payments by net amount paid, after successful refunds, separately for each currency.',
+          enabled: 'Enable recharge leaderboard',
+          enabledHint: 'Off by default. When enabled, visitors can view masked names and payment totals without signing in. Manual credits, redeem codes, bonuses and subscriptions are excluded. Disabling also blocks the leaderboard API.'
+        },
         modelPlaza: {
           title: 'Model Plaza',
           description: 'Show available models and prices by group or by model. Disabled by default.',

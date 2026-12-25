@@ -247,6 +247,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPublicTransitEnabled,
 		SettingKeyPublicTransitPageEnabled,
 		SettingKeyModelPlazaEnabled,
+		SettingKeyRechargeLeaderboardEnabled,
 		SettingKeyModelPlazaMode,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyPluginManagementEnabled,
@@ -401,12 +402,13 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		PublicTransitEnabled:     settings[SettingKeyPublicTransitEnabled] == "true",
 		PublicTransitPageEnabled: publicTransitPageEnabledFromSettings(settings),
 
-		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
-		ModelPlazaMode:          normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode]),
-		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
-		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
-		SupportTicketEnabled:    settings[SettingKeySupportTicketEnabled] == "true",
-		LotteryEnabled:          settings[SettingKeyLotteryEnabled] == "true",
+		ModelPlazaEnabled:          settings[SettingKeyModelPlazaEnabled] == "true",
+		RechargeLeaderboardEnabled: settings[SettingKeyRechargeLeaderboardEnabled] == "true",
+		ModelPlazaMode:             normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode]),
+		ModelPlazaRequireAuth:      settings[SettingKeyModelPlazaRequireAuth] == "true",
+		PluginManagementEnabled:    settings[SettingKeyPluginManagementEnabled] == "true",
+		SupportTicketEnabled:       settings[SettingKeySupportTicketEnabled] == "true",
+		LotteryEnabled:             settings[SettingKeyLotteryEnabled] == "true",
 
 		AffiliateEnabled:     settings[SettingKeyAffiliateEnabled] == "true",
 		AgentResellerEnabled: settings[SettingKeyAgentResellerEnabled] == "true",
@@ -774,6 +776,7 @@ type PublicSettingsInjectionPayload struct {
 	SubscriptionEnabled                   bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled               bool `json:"api_key_multi_group_enabled"`
 	ModelPlazaEnabled                     bool `json:"model_plaza_enabled"`
+	RechargeLeaderboardEnabled            bool `json:"recharge_leaderboard_enabled"`
 	ModelPlazaRequireAuth                 bool `json:"model_plaza_require_auth"`
 	PluginManagementEnabled               bool `json:"plugin_management_enabled"`
 	SupportTicketEnabled                  bool `json:"support_ticket_enabled"`
@@ -883,6 +886,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		SubscriptionEnabled:                   settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:               settings.APIKeyMultiGroupEnabled,
 		ModelPlazaEnabled:                     settings.ModelPlazaEnabled,
+		RechargeLeaderboardEnabled:            settings.RechargeLeaderboardEnabled,
 		ModelPlazaMode:                        settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:                 settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:               settings.PluginManagementEnabled,

@@ -405,6 +405,7 @@ type UpdateSettingsRequest struct {
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled            *bool                               `json:"model_plaza_enabled"`
+	RechargeLeaderboardEnabled   *bool                               `json:"recharge_leaderboard_enabled"`
 	ModelPlazaMode               string                              `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        *bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaPerformanceEnabled bool                                `json:"model_plaza_performance_enabled"`
@@ -666,7 +667,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 	auditReq := settingsAuditRequest(req)
+	if raw, sent := sentFields[service.SettingKeyRechargeLeaderboardEnabled]; sent && string(raw) == "null" {
+		response.BadRequest(c, "recharge_leaderboard_enabled must be a boolean")
+		return
+	}
 	omitted := omittedSettingKeys(sentFields)
+	if _, sent := sentFields[service.SettingKeyRechargeLeaderboardEnabled]; !sent {
+		omitted[service.SettingKeyRechargeLeaderboardEnabled] = struct{}{}
+	}
 	if _, sent := sentFields[service.SettingKeyBalanceMergeSettlementUserIDs]; sent && req.BalanceMergeSettlementUserIDs == nil {
 		response.BadRequest(c, "balance_merge_settlement_user_ids must be a JSON array")
 		return
@@ -2622,6 +2630,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaEnabled
 		}(),
+		RechargeLeaderboardEnabled: func() bool {
+			if req.RechargeLeaderboardEnabled != nil {
+				return *req.RechargeLeaderboardEnabled
+			}
+			return previousSettings.RechargeLeaderboardEnabled
+		}(),
 		ModelPlazaMode:               req.ModelPlazaMode,
 		ModelPlazaPerformanceEnabled: req.ModelPlazaPerformanceEnabled,
 		ModelPlazaRequireAuth: func() bool {
@@ -3157,6 +3171,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:            updatedSettings.ModelPlazaEnabled,
+		RechargeLeaderboardEnabled:   updatedSettings.RechargeLeaderboardEnabled,
 		ModelPlazaMode:               updatedSettings.ModelPlazaMode,
 		ModelPlazaRequireAuth:        updatedSettings.ModelPlazaRequireAuth,
 		ModelPlazaPerformanceEnabled: updatedSettings.ModelPlazaPerformanceEnabled,

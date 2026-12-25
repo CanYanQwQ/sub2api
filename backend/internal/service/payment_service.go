@@ -195,6 +195,7 @@ type TopUsersByCurrency map[string][]TopUserStat
 // --- Service ---
 
 type PaymentService struct {
+	rechargeLeaderboardCache rechargeLeaderboardCache
 	// This bounded scan cursor is only a fairness hint, never payment evidence.
 	// A restart/leader change starts again at the lowest eligible order ID.
 	easyPayRecoveryMu        sync.Mutex

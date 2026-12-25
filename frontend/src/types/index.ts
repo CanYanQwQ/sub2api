@@ -322,6 +322,7 @@ export interface PublicSettings {
   public_transit_enabled: boolean
   public_transit_page_enabled: boolean
   model_plaza_enabled: boolean
+  recharge_leaderboard_enabled?: boolean
   /** V1 lists models by group. V2 compares groups by model. Defaults to V1. */
   model_plaza_mode?: ModelPlazaMode
   model_plaza_require_auth: boolean

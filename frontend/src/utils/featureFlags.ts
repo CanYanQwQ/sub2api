@@ -127,6 +127,11 @@ export const FeatureFlags = {
     mode: 'opt-in',
     label: 'Model Plaza',
   }),
+  rechargeLeaderboard: defineFlag({
+    key: 'recharge_leaderboard_enabled',
+    mode: 'opt-in',
+    label: 'Recharge Leaderboard',
+  }),
   pluginManagement: defineFlag({
     key: 'plugin_management_enabled',
     mode: 'opt-in',

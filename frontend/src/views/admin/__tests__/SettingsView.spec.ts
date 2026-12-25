@@ -1375,6 +1375,35 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("defaults the public recharge leaderboard off and persists its feature switch", async () => {
+    const settings = { ...baseSettingsResponse, recharge_leaderboard_enabled: false };
+    getSettings.mockImplementation(async () => ({ ...settings }));
+    updateSettings.mockImplementation(async payload => {
+      Object.assign(settings, JSON.parse(JSON.stringify(payload)));
+      return { ...settings };
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-features").trigger("click");
+    const toggle = () => wrapper.get<HTMLInputElement>("#recharge-leaderboard-enabled");
+    expect(toggle().element.checked).toBe(false);
+    await toggle().setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ recharge_leaderboard_enabled: true });
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    wrapper.unmount();
+
+    const reloaded = mountView();
+    await flushPromises();
+    await reloaded.get("#settings-tab-features").trigger("click");
+    expect(reloaded.get<HTMLInputElement>("#recharge-leaderboard-enabled").element.checked).toBe(true);
+    await reloaded.get("#recharge-leaderboard-enabled").setValue(false);
+    await reloaded.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings.mock.calls[1]?.[0]).toMatchObject({ recharge_leaderboard_enabled: false });
+  });
+
   it("defaults the model plaza to V1 and saves V2 customer prices without overwriting hidden V1 settings", async () => {
     const savedCurrency = {
       wallet_currency: "USD", wallet_unit_value: 1, customer_currency: "USD", official_currency: "CNY",

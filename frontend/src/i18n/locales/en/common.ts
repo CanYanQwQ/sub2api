@@ -204,6 +204,7 @@ export default {
     customerSupport: 'Account & support',
     customerConnect: 'Connect hub',
     customerBilling: 'Billing & redemption',
+    rechargeLeaderboard: 'Recharge leaderboard',
 
     dashboard: 'Dashboard',
     announcements: 'Announcements',

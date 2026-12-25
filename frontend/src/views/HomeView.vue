@@ -50,6 +50,15 @@
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
           <router-link
+            v-if="showRechargeLeaderboardEntry"
+            to="/recharge-leaderboard"
+            class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            :title="t('nav.rechargeLeaderboard')"
+          >
+            <Icon name="trophy" size="md" />
+            <span class="hidden sm:inline">{{ t('nav.rechargeLeaderboard') }}</span>
+          </router-link>
+          <router-link
             v-if="showPublicTransitEntry"
             to="/public/transit"
             class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
@@ -125,7 +134,7 @@
 
     <!-- Header -->
     <header class="relative z-20 px-6 py-4">
-      <nav class="mx-auto flex max-w-6xl items-center justify-between">
+      <nav class="mx-auto flex max-w-6xl items-center justify-between gap-3">
         <!-- Logo -->
         <div class="flex items-center">
           <div class="h-10 w-10 overflow-hidden rounded-xl shadow-md">
@@ -134,7 +143,7 @@
         </div>
 
         <!-- Nav Actions -->
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
           <!-- Language Switcher -->
           <LocaleSwitcher />
 
@@ -161,6 +170,15 @@
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
 
+          <router-link
+            v-if="showRechargeLeaderboardEntry"
+            to="/recharge-leaderboard"
+            class="inline-flex items-center gap-1.5 rounded-lg p-2 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            :title="t('nav.rechargeLeaderboard')"
+          >
+            <Icon name="trophy" size="md" />
+            <span class="hidden sm:inline">{{ t('nav.rechargeLeaderboard') }}</span>
+          </router-link>
           <!-- Public transit data is a public, no-login destination. -->
           <router-link
             v-if="showPublicTransitEntry"
@@ -536,6 +554,7 @@ const homeContent = computed(() => appStore.cachedPublicSettings?.home_content |
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
+const showRechargeLeaderboardEntry = computed(() => isFeatureFlagEnabled(FeatureFlags.rechargeLeaderboard))
 
 // Check if homeContent is a URL (for iframe display)
 const isHomeContentUrl = computed(() => {

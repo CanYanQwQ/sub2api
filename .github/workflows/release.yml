@@ -38,6 +38,12 @@ env:
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
 jobs:
+  test-recharge-leaderboard:
+    needs: prepare
+    uses: ./.github/workflows/recharge-leaderboard.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -146,6 +152,9 @@ jobs:
       - name: Test account reasoning ID controls
         working-directory: frontend
         run: pnpm exec vitest run src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts -t 'reasoning ID preservation'
+      - name: Test recharge leaderboard, settings and appearance
+        working-directory: frontend
+        run: pnpm exec vitest run src/views/public/__tests__/RechargeLeaderboardView.spec.ts src/api/__tests__/rechargeLeaderboard.spec.ts src/views/admin/__tests__/SettingsView.spec.ts src/components/layout/__tests__/AppSidebar.spec.ts src/views/__tests__/HomeView.compact.spec.ts src/router/__tests__/feature-access.spec.ts src/composables/__tests__/useSiteTheme.spec.ts
       - run: pnpm run build
         working-directory: frontend
       - uses: actions/upload-artifact@v7
@@ -267,7 +276,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [prepare, validate-customization, build-binaries, build-reauth-runtime]
+    needs: [prepare, validate-customization, test-recharge-leaderboard, build-binaries, build-reauth-runtime]
     runs-on: ubuntu-latest
     permissions:
       contents: write

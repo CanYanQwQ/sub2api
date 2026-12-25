@@ -204,6 +204,7 @@ export default {
     customerSupport: '账户与支持',
     customerConnect: '接入中心',
     customerBilling: '账单与兑换',
+    rechargeLeaderboard: '充值排行榜',
 
     dashboard: '仪表盘',
     announcements: '公告',

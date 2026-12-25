@@ -8265,6 +8265,32 @@
           </div>
         </div>
 
+        <div class="card" data-testid="settings-recharge-leaderboard">
+          <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <h2 id="settings-section-features-recharge-leaderboard" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('admin.settings.features.rechargeLeaderboard.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.features.rechargeLeaderboard.description') }}
+            </p>
+          </div>
+          <div class="flex items-center justify-between gap-4 p-6">
+            <div class="min-w-0">
+              <label for="recharge-leaderboard-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('admin.settings.features.rechargeLeaderboard.enabled') }}
+              </label>
+              <p id="recharge-leaderboard-enabled-hint" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.features.rechargeLeaderboard.enabledHint') }}
+              </p>
+            </div>
+            <Toggle
+              id="recharge-leaderboard-enabled"
+              v-model="form.recharge_leaderboard_enabled"
+              aria-describedby="recharge-leaderboard-enabled-hint"
+            />
+          </div>
+        </div>
+
         <div class="card">
           <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <div>
@@ -11091,6 +11117,7 @@ type SettingsForm = Omit<
   email_code_protection: EmailCodeProtection;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
+  recharge_leaderboard_enabled: boolean;
   catfk_enabled: boolean;
   api_key_group_quality_routing_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
@@ -11502,6 +11529,7 @@ const form = reactive<SettingsForm>({
   public_transit_page_enabled: false,
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
+  recharge_leaderboard_enabled: false,
   model_plaza_mode: 'v1',
   model_plaza_performance_enabled: false,
   model_plaza_require_auth: false,
@@ -13470,6 +13498,7 @@ async function saveSettings() {
       public_transit_page_enabled: form.public_transit_enabled && form.public_transit_page_enabled,
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
+      recharge_leaderboard_enabled: form.recharge_leaderboard_enabled,
       model_plaza_mode:
         form.model_plaza_mode === loadedModelPlazaMode ? undefined : form.model_plaza_mode,
       model_plaza_require_auth: form.model_plaza_require_auth,

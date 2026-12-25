@@ -200,6 +200,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/recharge-leaderboard',
+    name: 'RechargeLeaderboard',
+    component: () => import('@/views/public/RechargeLeaderboardView.vue'),
+    meta: { requiresAuth: false, title: 'Recharge leaderboard', titleKey: 'rechargeLeaderboard.title' }
+  },
+  {
     path: '/public/transit',
     name: 'PublicTransit',
     component: () => import('@/views/public/PublicTransitView.vue'),
@@ -1030,7 +1036,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit', '/recharge-leaderboard']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',
@@ -1162,6 +1168,20 @@ router.beforeEach(async (to, _from, next) => {
       // Backend mode:登录的非管理员也不可见(匿名由下方公共拦截处理,广场不在白名单)
       if (appStore.backendModeEnabled && authStore.isAuthenticated && !authStore.isAdmin) {
         next('/login')
+        return
+      }
+    }
+    if (to.path === '/recharge-leaderboard') {
+      if (!appStore.publicSettingsLoaded) {
+        try {
+          await appStore.fetchPublicSettings()
+        } catch {
+          next(authStore.isAuthenticated ? (authStore.isAdmin ? '/admin/dashboard' : '/dashboard') : '/home')
+          return
+        }
+      }
+      if (appStore.cachedPublicSettings?.recharge_leaderboard_enabled !== true) {
+        next(authStore.isAuthenticated ? (authStore.isAdmin ? '/admin/dashboard' : '/dashboard') : '/home')
         return
       }
     }

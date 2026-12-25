@@ -61,6 +61,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'features', id: 'features-available-channels', titleKey: 'admin.settings.features.availableChannels.title' },
   { tab: 'features', id: 'features-pelican-showcase', titleKey: 'admin.settings.features.pelicanShowcase.title' },
   { tab: 'features', id: 'features-model-plaza', titleKey: 'admin.settings.features.modelPlaza.title', keywordKeys: ['mode', 'modeV1', 'modeV2'].map(key => `admin.settings.features.modelPlaza.${key}`) },
+  { tab: 'features', id: 'features-recharge-leaderboard', titleKey: 'admin.settings.features.rechargeLeaderboard.title', keywordKeys: ['description', 'enabledHint'].map(key => `admin.settings.features.rechargeLeaderboard.${key}`) },
   { tab: 'features', id: 'features-site-billing-mode', titleKey: 'admin.settings.features.siteBillingMode.title' },
   { tab: 'features', id: 'features-plugin-management', titleKey: 'admin.settings.features.pluginManagement.title' },
   { tab: 'features', id: 'features-support-tickets', titleKey: 'admin.settings.features.supportTickets.title', keywordKeys: ['enabled', 'categories', 'maxOpen', 'notice'].map(key => `admin.settings.features.supportTickets.${key}`) },

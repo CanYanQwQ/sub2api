@@ -443,6 +443,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		PublicTransitPageEnabled:         settings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:            settings.ModelPlazaEnabled,
+		RechargeLeaderboardEnabled:   settings.RechargeLeaderboardEnabled,
 		ModelPlazaMode:               settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:        settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:      settings.PluginManagementEnabled,

@@ -36,6 +36,11 @@ func RegisterPaymentRoutes(
 	panelRateLimiter *middleware.PanelRateLimiter,
 	redisClient *redis.Client,
 ) {
+	v1.GET("/payment/recharge-leaderboard",
+		func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() },
+		ratelimit.NewRateLimiter(redisClient).LimitWithOptions("recharge-leaderboard", 30, time.Minute,
+			ratelimit.RateLimitOptions{FailureMode: ratelimit.RateLimitFailClose, IPv6PrefixBits: 64}),
+		paymentHandler.RechargeLeaderboard)
 	// --- User-facing payment endpoints (authenticated) ---
 	authenticated := v1.Group("/payment")
 	authenticated.Use(gin.HandlerFunc(jwtAuth))
