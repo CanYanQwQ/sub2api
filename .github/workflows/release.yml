@@ -99,6 +99,10 @@ jobs:
   validate-customization:
     needs: prepare
     runs-on: ubuntu-latest
+    env:
+      GOMEMLIMIT: 3GiB
+      GOGC: '50'
+      GOMAXPROCS: '2'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -116,7 +120,13 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Test account-scoped reasoning ID compatibility
         working-directory: backend
-        run: go test -p 2 ./internal/service -run '^Test(PreserveOpenAIReasoningIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayForAccountPreservesOnlyIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedPreservesIDs|NormalizeOpenAIReasoningIDPreservationHTTPProtected|OpenAIResponsesCompatibilityReasoningIDPreservation|UpdateService.*)$' -count=1
+        run: go test -p 2 -tags=unit ./internal/service -run '^Test(PreserveOpenAIReasoningIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayForAccountPreservesOnlyIDs|NormalizeOpenAIAPIKeyStoreFalseReasoningReplayDecodedPreservesIDs|NormalizeOpenAIReasoningIDPreservationHTTPProtected|OpenAIResponsesCompatibilityReasoningIDPreservation|UpdateService.*)$' -count=1
+      - name: Test account and model prompt injection
+        working-directory: backend
+        run: go test -p 1 -tags=unit ./internal/service -run '^Test(ValidateAccountPromptInjection|AccountPromptInjection|InjectAccountSystemPrompt|GatewayPromptInjection|PromptInjection)' -count=1
+      - name: Test prompt injection management and routing policies
+        working-directory: backend
+        run: go test -p 1 -tags=unit ./internal/handler/admin ./internal/repository ./internal/server/routes ./internal/server -run '^Test(AccountPromptInjection|SchedulerMetadataRetainsAccountPromptInjection|AdminRoutePolicy|ScopedAdminRegistered|AdminFullAccessRegistered)' -count=1
       - name: Test scheduler snapshot compatibility
         working-directory: backend
         run: go test -p 2 ./internal/repository -run '^TestBuildSchedulerMetadataAccountKeepsOpenAIReasoningIDOptIn$' -count=1
@@ -155,6 +165,9 @@ jobs:
       - name: Test recharge leaderboard, settings and appearance
         working-directory: frontend
         run: pnpm exec vitest run src/views/public/__tests__/RechargeLeaderboardView.spec.ts src/api/__tests__/rechargeLeaderboard.spec.ts src/views/admin/__tests__/SettingsView.spec.ts src/components/layout/__tests__/AppSidebar.spec.ts src/views/__tests__/HomeView.compact.spec.ts src/router/__tests__/feature-access.spec.ts src/composables/__tests__/useSiteTheme.spec.ts
+      - name: Test prompt injection and operations navigation
+        working-directory: frontend
+        run: pnpm exec vitest run src/views/admin/__tests__/PromptInjectionView.spec.ts src/api/admin/__tests__/promptInjection.spec.ts src/components/admin/operations/__tests__/SmartOpsNav.spec.ts src/components/settings/SmartOpsSidebarSettings.spec.ts src/utils/__tests__/smartOpsSidebar.spec.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm run build
         working-directory: frontend
       - uses: actions/upload-artifact@v7

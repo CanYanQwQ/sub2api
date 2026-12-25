@@ -288,6 +288,21 @@ class ReleaseMatrixTest(unittest.TestCase):
             compose = yaml.safe_load((ROOT / 'deploy' / name).read_text())
             self.assertEqual(compose['services']['sub2api']['image'], 'ghcr.io/canyanqwq/sub2api:latest')
 
+    def test_prompt_injection_tests_gate_publication(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        jobs = workflow['jobs']
+        self.assertIn('validate-customization', jobs['release']['needs'])
+        commands = '\n'.join(step.get('run', '') for step in jobs['validate-customization']['steps'])
+        self.assertIn('-tags=unit ./internal/service', commands)
+        for name in ('ValidateAccountPromptInjection', 'InjectAccountSystemPrompt',
+                     'GatewayPromptInjection', 'SchedulerMetadataRetainsAccountPromptInjection',
+                     'AdminRoutePolicy'):
+            self.assertIn(name, commands)
+        frontend = '\n'.join(step.get('run', '') for step in jobs['build-frontend']['steps'])
+        for name in ('PromptInjectionView.spec.ts', 'promptInjection.spec.ts',
+                     'SmartOpsNav.spec.ts', 'SmartOpsSidebarSettings.spec.ts'):
+            self.assertIn(name, frontend)
+
     def test_personal_deployment_helpers_use_the_owner_release_stream(self):
         expected = {
             'deploy/install.sh': ['GITHUB_REPO="${SUB2API_GITHUB_REPO:-CanYanQwQ/sub2api}"'],
