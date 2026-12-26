@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "enabled": false,
+  "position": "prepend",
+  "prompt": "请使用简体中文回答，保留代码、工具参数和专有名词。",
+  "models": []
+}

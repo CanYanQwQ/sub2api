@@ -138,6 +138,67 @@ func TestInjectAccountSystemPromptModelAndAccountSelection(t *testing.T) {
 	require.Equal(t, "original", promptInjectionObject(t, cleared)["instructions"])
 }
 
+func TestInjectAccountSystemPromptSelectedModelsOnly(t *testing.T) {
+	for _, protocol := range []string{"chat", "responses"} {
+		for _, position := range []string{"prepend", "append"} {
+			t.Run(protocol+"/"+position, func(t *testing.T) {
+				rule := AccountPromptInjectionRule{Enabled: true, Position: position, Prompt: "selected model policy"}
+				account := &Account{ID: 1, Extra: map[string]any{AccountPromptInjectionExtraKey: AccountPromptInjectionConfig{
+					Enabled: true, Models: map[string]AccountPromptInjectionRule{"model-a": rule, "model-b": rule},
+				}}}
+				bodyFor := func(model string) []byte {
+					if protocol == "chat" {
+						return promptInjectionJSON(t, map[string]any{"model": model, "messages": []any{
+							map[string]any{"role": "system", "content": "original"},
+							map[string]any{"role": "user", "content": "hello"},
+						}})
+					}
+					return promptInjectionJSON(t, map[string]any{"model": model, "instructions": "original", "input": "hello"})
+				}
+				for _, model := range []string{"model-a", "model-b"} {
+					body := bodyFor(model)
+					first, err := InjectAccountSystemPrompt(account, protocol, model, body)
+					require.NoError(t, err)
+					second, err := InjectAccountSystemPrompt(account, protocol, model, first)
+					require.NoError(t, err)
+					require.Equal(t, first, second)
+					root := promptInjectionObject(t, first)
+					var instructions string
+					if protocol == "chat" {
+						instructions = root["messages"].([]any)[0].(map[string]any)["content"].(string)
+					} else {
+						instructions = root["instructions"].(string)
+					}
+					require.Equal(t, 1, strings.Count(instructions, accountPromptInjectionBegin))
+					require.Equal(t, 1, strings.Count(instructions, rule.Prompt))
+					if position == "prepend" {
+						require.True(t, strings.HasSuffix(instructions, "original"))
+					} else {
+						require.True(t, strings.HasPrefix(instructions, "original"))
+					}
+					other, err := InjectAccountSystemPrompt(&Account{ID: 2}, protocol, model, first)
+					require.NoError(t, err)
+					require.JSONEq(t, string(body), string(other), "another account must not inherit the managed policy")
+				}
+				for _, model := range []string{"unselected", "Model-a", "request-alias"} {
+					body := bodyFor(model)
+					next, err := InjectAccountSystemPrompt(account, protocol, model, body)
+					require.NoError(t, err)
+					require.Equal(t, body, next, "unselected models must not receive a fallback policy")
+					previous, err := InjectAccountSystemPrompt(account, protocol, "model-a", bodyFor("model-a"))
+					require.NoError(t, err)
+					previousRoot := promptInjectionObject(t, previous)
+					previousRoot["model"] = model
+					previous = promptInjectionJSON(t, previousRoot)
+					cleared, err := InjectAccountSystemPrompt(account, protocol, model, previous)
+					require.NoError(t, err)
+					require.JSONEq(t, string(body), string(cleared), "unselected models must discard old managed fragments")
+				}
+			})
+		}
+	}
+}
+
 func TestInjectAccountSystemPromptChatPreservesInstructionBlocksAndConversation(t *testing.T) {
 	for _, position := range []string{"prepend", "append"} {
 		t.Run(position, func(t *testing.T) {

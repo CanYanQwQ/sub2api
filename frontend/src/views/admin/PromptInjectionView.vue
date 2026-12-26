@@ -1,108 +1,112 @@
 <template>
   <AppLayout>
-    <div class="prompt-injection-page space-y-6">
+    <div class="prompt-injection-page space-y-4">
       <SmartOpsPageHeader :title="t('promptInjection.title')" :description="t('promptInjection.description')">
         <template #badges><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.promptInjection" :user-id="auth.user?.id" /></template>
       </SmartOpsPageHeader>
-      <p class="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm leading-6 text-gray-600 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-300">{{ t('promptInjection.scopeHint') }}</p>
-
-      <section class="card p-5">
-        <fieldset :disabled="saving" class="min-w-0 space-y-4">
-          <QualityAccountSelector
-            v-model="selectedIds" v-model:search="search" v-model:group="group" v-model:type="accountType"
-            v-model:statuses="statuses" v-model:scope="accountScope"
-            :accounts="accounts" :groups="groups" :accounts-loading="accountsLoading" :selecting-accounts="selectingAll"
-            :accounts-error="accountsError" :account-page="accountPage" :account-pages="accountPages" :accounts-total="accountsTotal"
-            :bulk="false" hide-scope hide-status-filter :disabled-reason="accountDisabledReason"
-            :label="t('promptInjection.accounts')" :selection-hint="t('promptInjection.accountHint')" search-id="prompt-injection-account-search"
-            @search="loadAccounts" @select-page="selectPage" @select-all="selectAll" @clear="selectedIds = []"
-          >
-            <template #account-details="{ account }"><span class="ml-1 text-xs text-gray-500">{{ account.platform }} · {{ account.type }}</span></template>
-          </QualityAccountSelector>
-          <p v-if="groupsError" role="status" class="text-sm text-amber-600 dark:text-amber-400">{{ t('promptInjection.groupsFailed') }}</p>
-          <div v-if="selectedIds.length" class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700">
-            <p class="text-sm font-medium">{{ t('promptInjection.selectedAccounts') }} ({{ selectedIds.length }})</p>
-            <div class="flex max-h-28 flex-wrap gap-2 overflow-auto">
-              <button v-for="id in selectedIds" :key="id" type="button" class="btn btn-secondary text-xs" :aria-label="`${t('common.remove')} ${accountName(id)}`" :data-remove-account="id" @click="selectedIds = selectedIds.filter(value => value !== id)">{{ accountName(id) }} ×</button>
+      <div class="card grid min-w-0 overflow-hidden lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside class="min-w-0 border-b border-gray-200 p-4 dark:border-dark-700 lg:border-b-0 lg:border-r" :aria-label="t('promptInjection.accounts')">
+          <div class="mb-3 flex items-center justify-between gap-2"><h2 class="font-semibold">{{ t('promptInjection.accounts') }}</h2><span class="text-xs text-gray-500">{{ accountsTotal }}</span></div>
+          <form class="flex gap-2" @submit.prevent="loadAccounts()">
+            <input v-model="search" class="input min-w-0 w-full" :placeholder="t('promptInjection.searchAccounts')" :aria-label="t('promptInjection.searchAccounts')" data-testid="account-search" />
+            <button class="btn btn-secondary shrink-0 px-3" type="submit">{{ t('promptInjection.search') }}</button>
+          </form>
+          <details class="mt-2 text-xs text-gray-500">
+            <summary class="cursor-pointer py-1">{{ t('promptInjection.filters') }}</summary>
+            <div class="mt-2 space-y-2">
+              <label class="block">{{ t('promptInjection.group') }}<select v-model="group" class="input mt-1 w-full" @change="loadAccounts()">
+                <option value="">{{ t('promptInjection.allGroups') }}</option><option value="ungrouped">{{ t('promptInjection.ungrouped') }}</option>
+                <option v-for="item in groups" :key="item.id" :value="String(item.id)">{{ item.name }}</option>
+              </select></label>
+              <label class="block">{{ t('promptInjection.accountType') }}<select v-model="accountType" class="input mt-1 w-full" @change="loadAccounts()">
+                <option value="">{{ t('promptInjection.allTypes') }}</option><option value="apikey">API Key</option><option value="oauth">OAuth</option><option value="setup-token">Setup Token</option>
+              </select></label>
+              <p v-if="groupsError" role="status">{{ t('promptInjection.groupsFailed') }}</p>
             </div>
-            <div class="flex flex-wrap items-end gap-3">
-              <label class="min-w-0 flex-1 text-sm"><span class="mb-1 block">{{ t('promptInjection.loadFrom') }}</span>
-                <select v-model.number="sourceId" class="input w-full" data-testid="config-source"><option v-for="id in selectedIds" :key="id" :value="id">{{ accountName(id) }}</option></select>
-              </label>
-              <button type="button" class="btn btn-secondary" :disabled="configLoading" data-testid="reload-config" @click="loadConfig(sourceId)">{{ t(configLoading ? 'promptInjection.loading' : 'promptInjection.load') }}</button>
-            </div>
+          </details>
+          <p v-if="accountsError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ accountsError }}</p>
+          <p v-if="accountsLoading" role="status" class="py-4 text-sm text-gray-500">{{ t('promptInjection.loading') }}</p>
+          <div class="mt-2 max-h-56 space-y-1 overflow-y-auto lg:max-h-[34rem]" :aria-busy="accountsLoading">
+            <button v-for="account in accounts" :key="account.id" type="button" class="account-row w-full rounded-lg px-3 py-2 text-left" :class="{ 'account-row-active': activeId === account.id }" :aria-pressed="activeId === account.id" :disabled="saving" :data-account-id="account.id" @click="selectAccount(account.id)">
+              <span class="block break-words text-sm font-medium">{{ account.name }}</span>
+              <span class="mt-0.5 block break-words text-xs text-gray-500">#{{ account.id }} · {{ account.platform }} <span v-if="isDirty(account.id)">· {{ t('promptInjection.unsaved') }}</span></span>
+            </button>
+            <p v-if="!accountsLoading && !accounts.length" class="py-4 text-sm text-gray-500">{{ t('promptInjection.noAccounts') }}</p>
           </div>
-        </fieldset>
-      </section>
-
-      <p v-if="!selectedIds.length" class="py-5 text-center text-gray-500">{{ t('promptInjection.chooseAccounts') }}</p>
-      <template v-else>
-        <p v-if="configLoading" role="status" class="text-sm text-gray-500">{{ t('promptInjection.loading') }}</p>
-        <p v-if="configError" role="alert" class="text-sm text-red-600 dark:text-red-400" data-testid="config-error">{{ configError }}</p>
-        <form class="space-y-6" @submit.prevent="save">
-          <fieldset :disabled="saving || configLoading || !!configError" class="min-w-0 space-y-6">
-            <section class="card space-y-4 p-5">
-              <p class="text-sm text-gray-500" data-testid="draft-source">{{ loadedFrom ? t('promptInjection.sourceAccount', { account: accountName(loadedFrom) }) : t('promptInjection.newDraft') }}</p>
-              <div class="flex items-center justify-between gap-4">
-                <div><label for="prompt-injection-enabled" class="font-medium">{{ t('promptInjection.enabled') }}</label><p class="mt-1 text-sm text-gray-500">{{ t('promptInjection.enabledHint') }}</p></div>
-                <Toggle id="prompt-injection-enabled" v-model="draft.enabled" :aria-label="t('promptInjection.enabled')" data-testid="config-enabled" />
+          <div class="mt-3 flex items-center justify-between text-xs text-gray-500">
+            <button type="button" class="btn btn-secondary px-3 py-1.5" :aria-label="t('promptInjection.previousPage')" :disabled="accountsLoading || accountPage <= 1" @click="loadAccounts(accountPage - 1)">←</button>
+            <span>{{ accountPage }} / {{ accountPages }}</span>
+            <button type="button" class="btn btn-secondary px-3 py-1.5" :aria-label="t('promptInjection.nextPage')" :disabled="accountsLoading || accountPage >= accountPages" @click="loadAccounts(accountPage + 1)">→</button>
+          </div>
+        </aside>
+        <div class="min-w-0 p-4 sm:p-5">
+          <p v-if="!activeId" class="py-12 text-center text-sm text-gray-500">{{ t('promptInjection.chooseAccount') }}</p>
+          <template v-else>
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0"><h2 class="break-words font-semibold" data-testid="active-account">{{ accountName(activeId) }}</h2><p class="mt-1 text-xs text-gray-500">{{ t('promptInjection.accountIsolation') }}</p></div>
+              <div v-if="editor && !configLoading" class="flex flex-wrap gap-2">
+                <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="import-json" @click="fileInput?.click()">{{ t('promptInjection.importJson') }}</button>
+                <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || !!editor.legacy" data-testid="export-json" @click="exportJson">{{ t('promptInjection.exportJson') }}</button>
+                <input ref="fileInput" type="file" accept=".json,application/json" class="hidden" :aria-label="t('promptInjection.importJson')" data-testid="json-file" @change="importJson" />
               </div>
-            </section>
-
-            <section class="card space-y-4 p-5">
-              <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ t('promptInjection.modelRules') }}</h2><button type="button" class="btn btn-secondary" :disabled="modelsLoading" data-testid="refresh-models" @click="loadModels">{{ t(modelsLoading ? 'promptInjection.loading' : 'promptInjection.refreshModels') }}</button></div>
-              <p class="text-sm text-gray-500">{{ t('promptInjection.modelCatalogHint') }}</p>
-              <ul v-if="modelWarnings.length" class="space-y-1 text-sm text-amber-700 dark:text-amber-400" role="status" data-testid="model-warnings"><li v-for="warning in modelWarnings" :key="warning">{{ warning }}</li></ul>
-              <details v-if="modelSources.length" class="text-xs text-gray-500"><summary class="cursor-pointer">{{ t('promptInjection.discovery') }}</summary><p v-for="source in modelSources" :key="source" class="mt-1">{{ source }}</p></details>
-              <div class="flex flex-wrap items-end gap-3">
-                <label class="min-w-0 flex-[1_1_20rem] text-sm"><span class="mb-1 block">{{ t('promptInjection.models') }}</span><Select v-model="newModel" :options="modelOptions" searchable creatable :aria-label="t('promptInjection.models')" data-testid="model-picker" /></label>
-                <button type="button" class="btn btn-secondary" :disabled="!newModel.trim()" data-testid="add-model" @click="addModel">{{ t('promptInjection.addModel') }}</button>
-              </div>
-              <label class="block text-sm"><span class="mb-1 block">{{ t('promptInjection.manualModel') }}</span><input v-model="newModel" type="text" class="input w-full font-mono" autocomplete="off" data-testid="manual-model" @keydown.enter.prevent="addModel" /></label>
-              <p v-if="selectedAliases.length" class="break-words text-xs text-gray-500">{{ t('promptInjection.aliases', { aliases: selectedAliases.join(', ') }) }}</p>
-              <p v-if="modelError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ modelError }}</p>
-              <p class="text-sm leading-6 text-gray-500">{{ t('promptInjection.modelHint') }}</p>
-              <p v-if="!Object.keys(draft.models).length" class="text-sm text-gray-500">{{ t('promptInjection.noModelRules') }}</p>
-            </section>
-
-            <section v-for="row in ruleRows" :key="row.key" class="card space-y-4 p-5" :data-rule="row.key">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0"><h2 class="break-all text-lg font-semibold">{{ row.model || t('promptInjection.defaultRule') }}</h2><p class="mt-1 text-sm text-gray-500">{{ t(row.model ? 'promptInjection.modelHint' : 'promptInjection.defaultHint') }}</p><p v-if="row.model && modelCatalog.get(row.model)?.aliases.size" class="mt-1 break-words text-xs text-gray-500">{{ t('promptInjection.aliases', { aliases: [...modelCatalog.get(row.model)!.aliases].join(', ') }) }}</p></div>
-                <button v-if="row.model" type="button" class="btn btn-secondary" :aria-label="`${t('promptInjection.remove')} ${row.model}`" data-testid="remove-rule" @click="delete draft.models[row.model]">{{ t('promptInjection.remove') }}</button>
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-4">
-                <label class="flex items-center gap-3 text-sm"><Toggle v-model="row.rule.enabled" :aria-label="t('promptInjection.ruleEnabled')" data-testid="rule-enabled" />{{ t('promptInjection.ruleEnabled') }}</label>
-                <label class="flex items-center gap-2 whitespace-nowrap text-sm">{{ t('promptInjection.position') }}<select v-model="row.rule.position" class="input w-auto" data-testid="rule-position"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
-              </div>
-              <label class="block text-sm"><span class="mb-2 block font-medium">{{ t('promptInjection.prompt') }}</span><textarea v-model="row.rule.prompt" class="input min-h-32 w-full font-mono" rows="5" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" /></label>
-              <details class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800" open>
-                <summary class="cursor-pointer font-medium">{{ t('promptInjection.preview') }}</summary>
-                <p v-if="!draft.enabled" class="mt-2 text-xs text-gray-500">{{ t('promptInjection.globallyDisabled') }}</p>
-                <ol v-if="row.rule.enabled" class="mt-3 list-inside list-decimal space-y-2" data-testid="rule-preview"><li v-for="(text, index) in preview(row.rule)" :key="index" class="whitespace-pre-wrap break-words">{{ text }}</li></ol>
-                <p v-else class="mt-2 text-gray-500" data-testid="rule-disabled">{{ t(row.model ? 'promptInjection.noFallback' : 'promptInjection.noInjection') }}</p>
-              </details>
-            </section>
-          </fieldset>
-
-          <section class="card space-y-3 p-5">
-            <p class="text-sm leading-6 text-gray-600 dark:text-gray-300" data-testid="batch-warning">{{ t('promptInjection.batchHint', { count: selectedIds.length }) }}</p>
-            <p v-if="saveError" role="alert" class="text-sm text-red-600 dark:text-red-400" data-testid="save-error">{{ saveError }}</p>
-            <p v-if="saveNotice" role="status" class="text-sm text-emerald-700 dark:text-emerald-400" data-testid="save-notice">{{ saveNotice }}</p>
-            <ul v-if="saveFailures.length" class="space-y-1 text-sm text-red-600 dark:text-red-400" data-testid="save-failures"><li v-for="failure in saveFailures" :key="failure">{{ failure }}</li></ul>
-            <button type="submit" class="btn btn-primary" :disabled="saving || selectingAll || configLoading || !!configError || !selectedIds.length" data-testid="save-config">{{ t(saving ? 'promptInjection.saving' : 'promptInjection.save') }}</button>
-          </section>
-        </form>
-      </template>
+            </div>
+            <p v-if="configLoading" role="status" class="py-8 text-sm text-gray-500">{{ t('promptInjection.loading') }}</p>
+            <div v-if="configError" role="alert" class="space-y-3 py-4 text-sm text-red-600 dark:text-red-400" data-testid="config-error"><p>{{ configError }}</p><button type="button" class="btn btn-secondary" data-testid="reload-config" @click="loadConfig(activeId)">{{ t('promptInjection.retry') }}</button></div>
+            <template v-if="editor && !configLoading && !configError">
+              <section v-if="editor.legacy" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="legacy-config">
+                <h3 class="font-semibold">{{ t('promptInjection.legacyTitle') }}</h3><p class="mt-1 leading-6">{{ t('promptInjection.legacyHint') }}</p>
+                <p class="mt-1">{{ t('promptInjection.legacyStatus') }}: {{ t(editor.legacy.enabled ? 'promptInjection.enabledShort' : 'promptInjection.disabledShort') }}</p>
+                <details class="mt-2"><summary class="cursor-pointer">{{ t('promptInjection.legacyReview', { count: legacyRules.length }) }}</summary>
+                  <div v-for="row in legacyRules" :key="row.key" class="mt-3 border-t border-amber-200 pt-3 dark:border-amber-800">
+                    <div class="flex flex-wrap items-center justify-between gap-2"><span class="break-all font-medium">{{ row.model || t('promptInjection.allModels') }} · {{ t(row.rule.enabled ? 'promptInjection.enabledShort' : 'promptInjection.disabledShort') }} · {{ t(`promptInjection.${row.rule.position === 'append' ? 'append' : 'prepend'}`) }}</span><button type="button" class="btn btn-secondary px-2 py-1 text-xs" :disabled="saving" :data-use-legacy="row.key" @click="useLegacyRule(row.model, row.rule)">{{ t('promptInjection.useLegacyRule') }}</button></div>
+                    <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{{ row.rule.prompt }}</pre>
+                  </div>
+                </details>
+              </section>
+              <p v-if="fileError" role="alert" class="mb-3 text-sm text-red-600 dark:text-red-400" data-testid="file-error">{{ fileError }}</p>
+              <section v-if="pendingImport" class="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm dark:border-primary-800 dark:bg-primary-950/20" data-testid="import-preview">
+                <h3 class="font-semibold">{{ t('promptInjection.importPreview') }}</h3><p class="mt-1">{{ t('promptInjection.importTarget', { account: accountName(activeId) }) }}</p>
+                <p class="mt-1 break-words">{{ scopeLabel(pendingImport) }} · {{ t(`promptInjection.${pendingImport.position}`) }} · {{ t(pendingImport.enabled ? 'promptInjection.enabledShort' : 'promptInjection.disabledShort') }}</p>
+                <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{{ pendingImport.prompt }}</pre>
+                <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" data-testid="apply-import" @click="applyImport">{{ t('promptInjection.applyImport') }}</button><button type="button" class="btn btn-secondary" data-testid="cancel-import" @click="pendingImport = null">{{ t('promptInjection.cancel') }}</button></div>
+              </section>
+              <form class="space-y-4" data-testid="config-form" @submit.prevent="save">
+                <h3 v-if="editor.legacy" class="text-sm font-semibold">{{ t('promptInjection.newDraft') }}</h3>
+                <fieldset :disabled="saving || importing" class="min-w-0 space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-4">
+                    <label class="flex items-center gap-3 text-sm font-medium"><Toggle v-model="editor.draft.enabled" :aria-label="t('promptInjection.enabled')" data-testid="config-enabled" />{{ t('promptInjection.enabled') }}</label>
+                    <label class="flex items-center gap-2 text-sm">{{ t('promptInjection.position') }}<select v-model="editor.draft.position" class="input w-auto" data-testid="rule-position"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
+                  </div>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2 text-sm"><label for="prompt-models" class="font-medium">{{ t('promptInjection.models') }}</label><button type="button" class="text-primary-600 disabled:opacity-50" :disabled="modelsLoading" data-testid="refresh-models" @click="loadModels(activeId)">{{ t('promptInjection.refreshModels') }}</button></div>
+                    <Select id="prompt-models" v-model="editor.draft.models" :options="modelOptions" multiple searchable creatable match-trigger-width :loading="modelsLoading" :disabled="saving || importing" :placeholder="t('promptInjection.allModels')" :aria-label="t('promptInjection.models')" data-testid="model-picker" />
+                    <p class="mt-2 break-words text-xs text-gray-500" data-testid="model-scope">{{ scopeLabel(editor.draft) }}</p>
+                    <details class="mt-1 text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.modelHelp') }}</summary><p class="mt-1 leading-5">{{ t('promptInjection.modelHint') }}</p><p v-if="modelSource" class="mt-1">{{ t('promptInjection.discovery') }}: {{ modelSource }}</p><p v-for="model in selectedModelAliases" :key="model.id" class="mt-1 break-words">{{ model.id }} — {{ t('promptInjection.aliases', { aliases: model.aliases.join(', ') }) }}</p></details>
+                    <ul v-if="modelWarnings.length" role="status" class="mt-2 space-y-1 text-xs text-amber-700 dark:text-amber-400" data-testid="model-warnings"><li v-for="warning in modelWarnings" :key="warning">{{ warning }}</li></ul>
+                  </div>
+                  <label class="block text-sm font-medium" for="injection-prompt">{{ t('promptInjection.prompt') }}</label>
+                  <textarea id="injection-prompt" v-model="editor.draft.prompt" class="input min-h-48 w-full font-mono text-sm" rows="9" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" />
+                  <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.previewAndScope') }}</summary><p class="mt-2 leading-5">{{ t('promptInjection.scopeHint') }}</p><ol class="mt-2 list-inside list-decimal space-y-1" data-testid="rule-preview"><li v-for="(text, index) in preview" :key="index" class="whitespace-pre-wrap break-words">{{ text }}</li></ol></details>
+                  <label v-if="editor.legacy" class="flex items-start gap-2 text-sm" data-testid="legacy-confirm-label"><input v-model="editor.legacyConfirmed" type="checkbox" class="mt-1" data-testid="legacy-confirm" /><span>{{ t('promptInjection.legacyConfirm') }}</span></label>
+                </fieldset>
+                <div class="border-t border-gray-200 pt-3 dark:border-dark-700">
+                  <p v-if="editor.error" role="alert" class="mb-3 text-sm text-red-600 dark:text-red-400" data-testid="save-error">{{ editor.error }}</p><p v-if="editor.notice" role="status" class="mb-3 text-sm text-emerald-700 dark:text-emerald-400" data-testid="save-notice">{{ editor.notice }}</p>
+                  <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-gray-500" data-testid="save-scope">{{ t('promptInjection.saveScope', { account: accountName(activeId) }) }}</p><button type="submit" class="btn btn-primary" :disabled="saving || importing || !!pendingImport || (!!editor.legacy && !editor.legacyConfirmed)" data-testid="save-config">{{ t(saving ? 'promptInjection.saving' : 'promptInjection.save') }}</button></div>
+                </div>
+              </form>
+            </template>
+          </template>
+        </div>
+      </div>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
-import QualityAccountSelector from '@/components/admin/operations/QualityAccountSelector.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -111,198 +115,188 @@ import { useAuthStore } from '@/stores/auth'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { getAll as getGroups } from '@/api/admin/groups'
 import { getPromptInjection, getPromptInjectionModels, savePromptInjection, type PromptInjectionConfig, type PromptInjectionRule } from '@/api/admin/promptInjection'
+import { decodeAccountPromptConfig, encodeAccountPromptConfig, parsePromptInjectionFile, serializePromptInjectionFile, validateAccountPromptDraft, type AccountPromptDraft } from '@/utils/promptInjectionConfig'
 import type { AccountListItem } from '@/types'
 
+interface Editor {
+  draft: AccountPromptDraft
+  baseline: string
+  legacy: PromptInjectionConfig | null
+  legacyConfirmed: boolean
+  error: string
+  notice: string
+}
 const { t } = useI18n()
 const auth = useAuthStore()
-const emptyRule = (): PromptInjectionRule => ({ enabled: false, position: 'prepend', prompt: '' })
-type Draft = Required<PromptInjectionConfig>
-const emptyDraft = (): Draft => ({ enabled: false, default: emptyRule(), models: {} })
-const draft = ref<Draft>(emptyDraft())
-const selectedIds = ref<number[]>([]), sourceId = ref(0), loadedFrom = ref<number | null>(null)
-const search = ref(''), group = ref(''), accountType = ref(''), statuses = ref<string[]>([]), accountScope = ref<'all' | 'manual'>('manual')
-const accounts = ref<AccountListItem[]>([]), groups = ref<Array<{ id: number; name: string }>>([])
-const accountNames = ref(new Map<number, string>())
-const accountPage = ref(1), accountPages = ref(1), accountsTotal = ref(0)
-const accountsLoading = ref(false), selectingAll = ref(false), groupsError = ref(false), accountsError = ref('')
-const configLoading = ref(false), configError = ref(''), saving = ref(false), saveError = ref(''), saveNotice = ref(''), saveFailures = ref<string[]>([])
-const modelsLoading = ref(false), modelWarnings = ref<string[]>([]), modelSources = ref<string[]>([]), modelError = ref(''), newModel = ref('')
-const modelCatalog = ref(new Map<string, { accounts: Set<number>; aliases: Set<string> }>())
-let accountRevision = 0, configRevision = 0, modelRevision = 0, disposed = false
+const activeId = ref<number | null>(null), editors = ref(new Map<number, Editor>())
+const editor = computed(() => activeId.value === null ? undefined : editors.value.get(activeId.value))
+const search = ref(''), group = ref(''), accountType = ref('')
+const accounts = ref<AccountListItem[]>([]), knownAccounts = ref(new Map<number, AccountListItem>())
+const groups = ref<Array<{ id: number; name: string }>>([]), groupsError = ref(false)
+const accountsLoading = ref(false), accountsError = ref(''), accountPage = ref(1), accountPages = ref(1), accountsTotal = ref(0)
+const configLoading = ref(false), configError = ref(''), saving = ref(false), importing = ref(false)
+const fileInput = ref<HTMLInputElement>(), fileError = ref(''), pendingImport = ref<AccountPromptDraft | null>(null)
+const modelCatalog = ref<Array<{ id: string; aliases: string[] }>>([]), modelWarnings = ref<string[]>([]), modelSource = ref(''), modelsLoading = ref(false)
+let accountsRevision = 0, selectionRevision = 0, modelsRevision = 0, disposed = false
 let accountsController: AbortController | undefined, configController: AbortController | undefined, modelsController: AbortController | undefined
-const accountName = (id: number) => `${accountNames.value.get(id) || ''} #${id}`.trim()
-const filters = () => ({ search: search.value.trim(), group: group.value, type: accountType.value, lite: 'true' })
-const accountDisabledReason = (account: AccountListItem) => selectedIds.value.length >= 1000 && !selectedIds.value.includes(account.id) ? t('promptInjection.accountLimit') : ''
-const ruleRows = computed(() => [
-  { key: 'default', model: '', rule: draft.value.default },
-  ...Object.entries(draft.value.models).map(([model, rule]) => ({ key: `model:${model}`, model, rule }))
-])
-const modelOptions = computed(() => [...modelCatalog.value].sort(([a], [b]) => a.localeCompare(b)).map(([id, entry]) => ({ value: id, label: t('promptInjection.modelCoverage', { model: id, count: entry.accounts.size }) })))
-const selectedAliases = computed(() => [...(modelCatalog.value.get(newModel.value.trim())?.aliases || [])])
-
-function rememberAccounts(items: AccountListItem[]) {
-  for (const account of items) accountNames.value.set(account.id, account.name)
+const accountName = (id: number) => `${knownAccounts.value.get(id)?.name || ''} #${id}`.trim()
+const fingerprint = (draft: AccountPromptDraft) => JSON.stringify({ ...draft, models: [...draft.models].sort() })
+const isDirty = (id: number) => {
+  const state = editors.value.get(id)
+  return !!state && fingerprint(state.draft) !== state.baseline
+}
+const modelOptions = computed(() => [...new Set([...modelCatalog.value.map(model => model.id), ...(editor.value?.draft.models ?? [])])].sort().map(id => ({ value: id, label: id })))
+const selectedModelAliases = computed(() => modelCatalog.value.filter(model => editor.value?.draft.models.includes(model.id) && model.aliases.length))
+const legacyRules = computed(() => {
+  const legacy = editor.value?.legacy
+  return legacy ? [
+    ...(legacy.default ? [{ key: 'default', model: '', rule: legacy.default }] : []),
+    ...Object.entries(legacy.models ?? {}).map(([model, rule]) => ({ key: `model:${model}`, model, rule }))
+  ] : []
+})
+const preview = computed(() => {
+  const draft = editor.value?.draft
+  if (!draft?.enabled) return [t('promptInjection.noInjection')]
+  const prompt = draft.prompt || t('promptInjection.prompt'), original = t('promptInjection.original')
+  return draft.position === 'prepend' ? [prompt, original] : [original, prompt]
+})
+function scopeLabel(draft: AccountPromptDraft) {
+  return draft.models.length ? t('promptInjection.selectedModelsOnly', { models: draft.models.join(', ') }) : t('promptInjection.allModelsHint')
 }
 async function loadAccounts(page = 1) {
-  const revision = ++accountRevision
-  accountsController?.abort()
-  accountsController = new AbortController()
-  accountsLoading.value = true; selectingAll.value = false; accountsError.value = ''
-  try {
-    const data = await listAccounts(page, 50, filters(), { signal: accountsController.signal })
-    if (revision !== accountRevision) return
-    accounts.value = data.items; accountPage.value = data.page; accountPages.value = Math.max(1, data.pages); accountsTotal.value = data.total
-    rememberAccounts(data.items)
-  } catch { if (revision === accountRevision) accountsError.value = t('promptInjection.accountsFailed') }
-  finally { if (revision === accountRevision) accountsLoading.value = false }
-}
-function selectPage() {
-  selectedIds.value = [...new Set([...selectedIds.value, ...accounts.value.map(account => account.id)])].slice(0, 1000)
-}
-async function selectAll() {
-  const revision = ++accountRevision, ids = new Set(selectedIds.value), params = filters()
+  const revision = ++accountsRevision
   accountsController?.abort(); accountsController = new AbortController()
-  selectingAll.value = true; accountsLoading.value = false; accountsError.value = ''
+  accountsLoading.value = true; accountsError.value = ''
   try {
-    for (let page = 1; ; page++) {
-      const data = await listAccounts(page, 100, params, { signal: accountsController.signal })
-      if (revision !== accountRevision) return
-      rememberAccounts(data.items)
-      for (const account of data.items) ids.add(account.id)
-      if (ids.size > 1000) { accountsError.value = t('promptInjection.accountLimit'); return }
-      if (page >= data.pages) break
-    }
-    selectingAll.value = false
-    selectedIds.value = [...ids]
-  } catch { if (revision === accountRevision) accountsError.value = t('promptInjection.accountsFailed') }
-  finally { if (revision === accountRevision) selectingAll.value = false }
+    const data = await listAccounts(page, 50, { search: search.value.trim(), group: group.value, type: accountType.value, lite: 'true' }, { signal: accountsController.signal })
+    if (disposed || revision !== accountsRevision) return
+    accounts.value = data.items; accountPage.value = data.page; accountPages.value = Math.max(1, data.pages); accountsTotal.value = data.total
+    for (const account of data.items) knownAccounts.value.set(account.id, account)
+  } catch { if (!disposed && revision === accountsRevision) accountsError.value = t('promptInjection.accountsFailed') }
+  finally { if (!disposed && revision === accountsRevision) accountsLoading.value = false }
+}
+function selectAccount(id: number) {
+  if (saving.value || activeId.value === id) return
+  selectionRevision++; configController?.abort(); modelsController?.abort()
+  activeId.value = id; configError.value = ''; fileError.value = ''; pendingImport.value = null; importing.value = false
+  configLoading.value = false
+  if (!editors.value.has(id)) void loadConfig(id)
+  void loadModels(id)
 }
 async function loadConfig(id: number) {
-  const revision = ++configRevision
+  const revision = ++selectionRevision
   configController?.abort(); configController = new AbortController()
-  configLoading.value = true; configError.value = ''; saveNotice.value = ''; saveError.value = ''; saveFailures.value = []
+  configLoading.value = true; configError.value = ''
   try {
     const data = await getPromptInjection(id, configController.signal)
-    if (revision !== configRevision || !selectedIds.value.includes(id)) return
-    const normalizeRule = (rule: PromptInjectionRule): PromptInjectionRule => ({ enabled: rule.enabled, position: rule.position === 'append' ? 'append' : 'prepend', prompt: rule.prompt })
-    draft.value = {
-      enabled: data.config.enabled,
-      default: data.config.default ? normalizeRule(data.config.default) : emptyRule(),
-      models: Object.fromEntries(Object.entries(data.config.models ?? {}).map(([model, rule]) => [model, normalizeRule(rule)]))
-    }
-    loadedFrom.value = id
-  } catch { if (revision === configRevision) configError.value = t('promptInjection.loadFailed') }
-  finally { if (revision === configRevision) configLoading.value = false }
+    if (disposed || revision !== selectionRevision || activeId.value !== id) return
+    if (data.account_id !== id) throw new Error('Account mismatch')
+    const decoded = decodeAccountPromptConfig(data.config)
+    editors.value.set(id, { ...decoded, baseline: fingerprint(decoded.draft), legacyConfirmed: false, error: '', notice: '' })
+  } catch { if (!disposed && revision === selectionRevision) configError.value = t('promptInjection.loadFailed') }
+  finally { if (!disposed && revision === selectionRevision) configLoading.value = false }
 }
-async function loadModels() {
-  const revision = ++modelRevision, ids = [...selectedIds.value]
+async function loadModels(id: number) {
+  const revision = ++modelsRevision
   modelsController?.abort(); modelsController = new AbortController()
-  const signal = modelsController.signal
-  modelsLoading.value = true; modelWarnings.value = []; modelSources.value = []; modelCatalog.value = new Map()
-  const catalog = new Map<string, { accounts: Set<number>; aliases: Set<string> }>(), warnings: string[] = [], sources: string[] = []
-  let next = 0
-  await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
-    while (next < ids.length && revision === modelRevision) {
-      const id = ids[next++]
-      try {
-        const data = await getPromptInjectionModels(id, signal)
-        if (revision !== modelRevision) return
-        for (const model of data.models) {
-          const entry = catalog.get(model.id) ?? { accounts: new Set<number>(), aliases: new Set<string>() }
-          entry.accounts.add(id)
-          for (const alias of model.aliases ?? []) entry.aliases.add(alias)
-          catalog.set(model.id, entry)
-        }
-        sources.push(`${accountName(id)}: ${data.source}`)
-        for (const warning of data.warnings ?? []) warnings.push(`${accountName(id)}: ${warning}`)
-      } catch { if (revision === modelRevision) warnings.push(t('promptInjection.discoveryFailed', { account: accountName(id) })) }
-    }
-  }))
-  if (revision !== modelRevision) return
-  modelCatalog.value = catalog; modelWarnings.value = warnings; modelSources.value = sources; modelsLoading.value = false
+  modelsLoading.value = true; modelWarnings.value = []; modelCatalog.value = []; modelSource.value = ''
+  try {
+    const data = await getPromptInjectionModels(id, modelsController.signal)
+    if (disposed || revision !== modelsRevision || activeId.value !== id) return
+    modelCatalog.value = data.models; modelWarnings.value = data.warnings ?? []; modelSource.value = data.source
+  } catch { if (!disposed && revision === modelsRevision) modelWarnings.value = [t('promptInjection.discoveryFailed')] }
+  finally { if (!disposed && revision === modelsRevision) modelsLoading.value = false }
 }
-function addModel() {
-  const model = newModel.value.trim()
-  modelError.value = ''
-  if (!model || new TextEncoder().encode(model).length > 256) { modelError.value = t('promptInjection.invalidModel'); return }
-  if (Object.prototype.hasOwnProperty.call(draft.value.models, model)) { modelError.value = t('promptInjection.duplicateModel'); return }
-  if (Object.keys(draft.value.models).length >= 256) { modelError.value = t('promptInjection.configTooLarge'); return }
-  draft.value.models = { ...draft.value.models, [model]: emptyRule() }
-  newModel.value = ''
+function useLegacyRule(model: string, rule: PromptInjectionRule) {
+  const state = editor.value
+  if (!state?.legacy || saving.value) return
+  state.draft = { enabled: state.legacy.enabled && rule.enabled, position: rule.position === 'append' ? 'append' : 'prepend', prompt: rule.prompt, models: model ? [model] : [] }
+  state.legacyConfirmed = false; state.error = ''; state.notice = ''
 }
-function preview(rule: PromptInjectionRule) {
-  const original = t('promptInjection.original')
-  return rule.position === 'prepend' ? [rule.prompt || t('promptInjection.prompt'), original] : [original, rule.prompt || t('promptInjection.prompt')]
+async function importJson(event: Event) {
+  const input = event.target as HTMLInputElement, file = input.files?.[0]
+  input.value = ''
+  const id = activeId.value, revision = selectionRevision
+  if (!file || !editor.value || saving.value || importing.value) return
+  fileError.value = ''; pendingImport.value = null
+  if (file.size > 1048576) { fileError.value = t('promptInjection.fileTooLarge'); return }
+  importing.value = true
+  try {
+    const draft = parsePromptInjectionFile(await file.text())
+    if (!disposed && revision === selectionRevision && activeId.value === id) pendingImport.value = draft
+  } catch { if (!disposed && revision === selectionRevision) fileError.value = t('promptInjection.invalidJson') }
+  finally { if (!disposed && revision === selectionRevision) importing.value = false }
+}
+function applyImport() {
+  if (!pendingImport.value || !editor.value || saving.value) return
+  editor.value.draft = { ...pendingImport.value, models: [...pendingImport.value.models] }
+  editor.value.legacyConfirmed = false; editor.value.error = ''; editor.value.notice = t('promptInjection.importedDraft')
+  pendingImport.value = null
+}
+function exportJson() {
+  if (!editor.value || editor.value.legacy || !activeId.value || saving.value) return
+  fileError.value = ''
+  try {
+    const blob = new Blob([serializePromptInjectionFile(editor.value.draft)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob), link = document.createElement('a')
+    link.href = url; link.download = `prompt-injection-account-${activeId.value}.json`
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch { fileError.value = t('promptInjection.invalidDraft') }
 }
 async function save() {
-  if (saving.value || selectingAll.value || configLoading.value || configError.value || !selectedIds.value.length) return
-  saveError.value = ''; saveNotice.value = ''; saveFailures.value = []
-  const rules = ruleRows.value.map(row => row.rule)
-  if (draft.value.enabled && rules.some(rule => rule.enabled && !rule.prompt.trim())) { saveError.value = t('promptInjection.emptyPrompt'); return }
-  if (rules.some(rule => /<\/?sub2api-system-prompt(?:\s|>)/i.test(rule.prompt))) { saveError.value = t('promptInjection.reservedMarker'); return }
-  const encoder = new TextEncoder()
-  if (rules.some(rule => encoder.encode(rule.prompt).length > 65536) || encoder.encode(JSON.stringify(draft.value)).length > 1048576) { saveError.value = t('promptInjection.configTooLarge'); return }
-  const ids = [...selectedIds.value], config = JSON.parse(JSON.stringify(draft.value)) as PromptInjectionConfig
+  const id = activeId.value, state = editor.value
+  if (!id || !state || saving.value || importing.value || pendingImport.value || configLoading.value || configError.value || (state.legacy && !state.legacyConfirmed)) return
+  state.error = ''; state.notice = ''
+  try { validateAccountPromptDraft(state.draft) } catch { state.error = t('promptInjection.invalidDraft'); return }
+  const snapshot = { ...state.draft, models: [...state.draft.models] }, config = encodeAccountPromptConfig(snapshot)
   saving.value = true
   try {
-    const result = await savePromptInjection(ids, config)
+    const result = await savePromptInjection([id], config)
     if (disposed) return
-    if (result.failed > 0 || result.success !== ids.length || result.results.some(item => !item.success)) {
-      saveError.value = t('promptInjection.savePartial', { success: result.success, failed: Math.max(result.failed, ids.length - result.success) })
-      const failed = result.results.filter(item => !item.success)
-      saveFailures.value = failed.map(item => `${accountName(item.account_id)}${item.error ? `: ${item.error}` : ''}`)
-      if (!failed.length && result.failed_ids?.length) saveFailures.value = [t('promptInjection.failedAccounts', { ids: result.failed_ids.map(accountName).join(', ') })]
-    } else { saveNotice.value = t('promptInjection.saveSuccess', { count: result.success }) }
-  } catch { if (!disposed) saveError.value = t('promptInjection.saveFailed') }
+    if (result.success !== 1 || result.failed !== 0 || result.results.length !== 1
+      || result.results[0].account_id !== id || !result.results[0].success
+      || (result.success_ids && (result.success_ids.length !== 1 || result.success_ids[0] !== id))
+      || (result.failed_ids && result.failed_ids.length > 0)) {
+      state.error = t('promptInjection.saveFailed'); return
+    }
+    try {
+      const saved = await getPromptInjection(id)
+      if (disposed) return
+      const decoded = decodeAccountPromptConfig(saved.config)
+      if (saved.account_id !== id || decoded.legacy || fingerprint(decoded.draft) !== fingerprint(snapshot)) throw new Error('Saved configuration mismatch')
+      state.baseline = fingerprint(snapshot); state.legacy = null; state.legacyConfirmed = false
+      state.notice = t('promptInjection.saveSuccess', { account: accountName(id) })
+    } catch { if (!disposed) state.error = t('promptInjection.saveUnverified') }
+  } catch { if (!disposed) state.error = t('promptInjection.saveFailed') }
   finally { if (!disposed) saving.value = false }
 }
-
-watch(selectedIds, ids => {
-  if (selectingAll.value) {
-    accountRevision++; accountsController?.abort(); selectingAll.value = false
-  }
-  configRevision++; configController?.abort(); configLoading.value = false; configError.value = ''
-  saveError.value = ''; saveNotice.value = ''; saveFailures.value = []; modelError.value = ''
-  if (!ids.includes(sourceId.value)) sourceId.value = ids[0] ?? 0
-  if (ids.length <= 1) { draft.value = emptyDraft(); loadedFrom.value = null }
-  if (ids.length === 1) void loadConfig(ids[0])
-  void loadModels()
-}, { flush: 'sync' })
 onMounted(() => {
   void loadAccounts()
   void getGroups().then(data => { if (!disposed) groups.value = data }).catch(() => { if (!disposed) groupsError.value = true })
 })
 onBeforeUnmount(() => {
-  disposed = true; accountRevision++; configRevision++; modelRevision++
+  disposed = true; accountsRevision++; selectionRevision++; modelsRevision++
   accountsController?.abort(); configController?.abort(); modelsController?.abort()
+  editors.value.clear(); pendingImport.value = null
 })
 </script>
 
 <style scoped>
-.prompt-injection-page :deep(input[type='checkbox']) {
-  accent-color: var(--ui-primary);
-}
-
-.prompt-injection-page :deep(.text-primary-600) {
-  color: var(--ui-primary);
-}
-
-.prompt-injection-page :deep(.text-gray-500) {
-  color: var(--signal-muted);
-}
-
+.account-row { transition: background-color 120ms ease; }
+.account-row:hover { background: color-mix(in srgb, var(--ui-primary) 6%, transparent); }
+.account-row-active { background: color-mix(in srgb, var(--ui-primary) 10%, transparent); box-shadow: inset 3px 0 var(--ui-primary); }
+.account-row:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+.prompt-injection-page :deep(input[type='checkbox']) { accent-color: var(--ui-primary); }
+.prompt-injection-page :deep(.text-primary-600) { color: var(--ui-primary); }
+.prompt-injection-page :deep(.text-gray-500) { color: var(--signal-muted); }
 .prompt-injection-page :deep(.input),
 .prompt-injection-page :deep(.btn),
-.prompt-injection-page :deep(.select-trigger) {
-  border-radius: var(--ui-radius, .375rem);
-}
-
+.prompt-injection-page :deep(.select-trigger) { border-radius: var(--ui-radius, .375rem); }
 @media (max-width: 639px) {
   .prompt-injection-page :deep(input:not([type='checkbox'])),
   .prompt-injection-page :deep(select),
   .prompt-injection-page :deep(textarea),
-  .prompt-injection-page :deep(.select-trigger) {
-    font-size: 16px;
-  }
+  .prompt-injection-page :deep(.select-trigger) { font-size: 16px; }
 }
+@media (prefers-reduced-motion: reduce) { .account-row { transition: none; } }
 </style>
