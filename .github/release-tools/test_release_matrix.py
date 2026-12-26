@@ -299,7 +299,7 @@ class ReleaseMatrixTest(unittest.TestCase):
                      'AdminRoutePolicy'):
             self.assertIn(name, commands)
         frontend = '\n'.join(step.get('run', '') for step in jobs['build-frontend']['steps'])
-        for name in ('PromptInjectionView.spec.ts', 'promptInjection.spec.ts',
+        for name in ('PromptInjectionView.spec.ts', 'promptInjection.spec.ts', 'promptInjectionConfig.spec.ts',
                      'SmartOpsNav.spec.ts', 'SmartOpsSidebarSettings.spec.ts'):
             self.assertIn(name, frontend)
 
