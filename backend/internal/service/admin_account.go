@@ -646,7 +646,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if input == nil {
 		return nil, ErrAccountNilInput
 	}
-	input.Extra = accountPromptInjectionWritableExtra(ctx, input.Extra)
+	input.Extra = accountPromptInjectionCreateExtra(ctx, input.Extra)
 	if err := ValidateGatewayAccountIdentity(input.Platform, input.Type, input.Credentials); err != nil {
 		return nil, err
 	}

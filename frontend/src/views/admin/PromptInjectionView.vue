@@ -53,6 +53,12 @@
             <p v-if="configLoading" role="status" class="py-8 text-sm text-gray-500">{{ t('promptInjection.loading') }}</p>
             <div v-if="configError" role="alert" class="space-y-3 py-4 text-sm text-red-600 dark:text-red-400" data-testid="config-error"><p>{{ configError }}</p><button type="button" class="btn btn-secondary" data-testid="reload-config" @click="loadConfig(activeId)">{{ t('promptInjection.retry') }}</button></div>
             <template v-if="editor && !configLoading && !configError">
+              <p class="mb-3 text-xs text-gray-500" data-testid="server-status">{{ t(editor.serverUnknown ? 'promptInjection.serverUnknown' : editor.serverConfig.enabled ? 'promptInjection.serverEnabled' : 'promptInjection.serverDisabled') }}</p>
+              <div v-if="editor.conflict || editor.serverUnknown" class="mb-4 space-y-2 text-sm text-amber-700 dark:text-amber-400" role="alert" data-testid="config-conflict">
+                <p>{{ t(editor.conflict ? 'promptInjection.externalChange' : 'promptInjection.refreshRequired') }}</p>
+                <button v-if="editor.serverUnknown && !editor.conflict" type="button" class="btn btn-secondary" data-testid="refresh-config" :disabled="saving" @click="loadConfig(activeId)">{{ t('promptInjection.retry') }}</button>
+                <button v-if="editor.conflict" type="button" class="btn btn-secondary" data-testid="discard-draft" :disabled="saving" @click="loadConfig(activeId, true)">{{ t('promptInjection.discardAndReload') }}</button>
+              </div>
               <section v-if="editor.legacy" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="legacy-config">
                 <h3 class="font-semibold">{{ t('promptInjection.legacyTitle') }}</h3><p class="mt-1 leading-6">{{ t('promptInjection.legacyHint') }}</p>
                 <p class="mt-1">{{ t('promptInjection.legacyStatus') }}: {{ t(editor.legacy.enabled ? 'promptInjection.enabledShort' : 'promptInjection.disabledShort') }}</p>
@@ -74,24 +80,25 @@
                 <h3 v-if="editor.legacy" class="text-sm font-semibold">{{ t('promptInjection.newDraft') }}</h3>
                 <fieldset :disabled="saving || importing" class="min-w-0 space-y-4">
                   <div class="flex flex-wrap items-center justify-between gap-4">
-                    <label class="flex items-center gap-3 text-sm font-medium"><Toggle v-model="editor.draft.enabled" :aria-label="t('promptInjection.enabled')" data-testid="config-enabled" />{{ t('promptInjection.enabled') }}</label>
-                    <label class="flex items-center gap-2 text-sm">{{ t('promptInjection.position') }}<select v-model="editor.draft.position" class="input w-auto" data-testid="rule-position"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
+                    <label class="flex items-center gap-3 text-sm font-medium"><Toggle :model-value="editor.serverConfig.enabled || editor.draft.enabled" :disabled="saving || importing" :aria-label="t('promptInjection.enabled')" data-testid="config-enabled" @update:model-value="changeEnabled" />{{ t('promptInjection.enabled') }}</label>
+                    <label class="flex items-center gap-2 text-sm">{{ t('promptInjection.position') }}<select v-model="editor.draft.position" class="input w-auto" data-testid="rule-position" @change="clearDraftNotice"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
                   </div>
+                  <p class="text-xs text-gray-500">{{ t('promptInjection.switchHint') }}</p>
                   <div>
                     <div class="mb-1 flex items-center justify-between gap-2 text-sm"><label for="prompt-models" class="font-medium">{{ t('promptInjection.models') }}</label><button type="button" class="text-primary-600 disabled:opacity-50" :disabled="modelsLoading" data-testid="refresh-models" @click="loadModels(activeId)">{{ t('promptInjection.refreshModels') }}</button></div>
-                    <Select id="prompt-models" v-model="editor.draft.models" :options="modelOptions" multiple searchable creatable match-trigger-width :loading="modelsLoading" :disabled="saving || importing" :placeholder="t('promptInjection.allModels')" :aria-label="t('promptInjection.models')" data-testid="model-picker" />
+                    <Select id="prompt-models" v-model="editor.draft.models" :options="modelOptions" multiple searchable creatable match-trigger-width :loading="modelsLoading" :disabled="saving || importing" :placeholder="t('promptInjection.allModels')" :aria-label="t('promptInjection.models')" data-testid="model-picker" @update:model-value="clearDraftNotice" />
                     <p class="mt-2 break-words text-xs text-gray-500" data-testid="model-scope">{{ scopeLabel(editor.draft) }}</p>
                     <details class="mt-1 text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.modelHelp') }}</summary><p class="mt-1 leading-5">{{ t('promptInjection.modelHint') }}</p><p v-if="modelSource" class="mt-1">{{ t('promptInjection.discovery') }}: {{ modelSource }}</p><p v-for="model in selectedModelAliases" :key="model.id" class="mt-1 break-words">{{ model.id }} — {{ t('promptInjection.aliases', { aliases: model.aliases.join(', ') }) }}</p></details>
                     <ul v-if="modelWarnings.length" role="status" class="mt-2 space-y-1 text-xs text-amber-700 dark:text-amber-400" data-testid="model-warnings"><li v-for="warning in modelWarnings" :key="warning">{{ warning }}</li></ul>
                   </div>
                   <label class="block text-sm font-medium" for="injection-prompt">{{ t('promptInjection.prompt') }}</label>
-                  <textarea id="injection-prompt" v-model="editor.draft.prompt" class="input min-h-48 w-full font-mono text-sm" rows="9" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" />
+                  <textarea id="injection-prompt" v-model="editor.draft.prompt" class="input min-h-48 w-full font-mono text-sm" rows="9" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" @input="clearDraftNotice" />
                   <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.previewAndScope') }}</summary><p class="mt-2 leading-5">{{ t('promptInjection.scopeHint') }}</p><ol class="mt-2 list-inside list-decimal space-y-1" data-testid="rule-preview"><li v-for="(text, index) in preview" :key="index" class="whitespace-pre-wrap break-words">{{ text }}</li></ol></details>
                   <label v-if="editor.legacy" class="flex items-start gap-2 text-sm" data-testid="legacy-confirm-label"><input v-model="editor.legacyConfirmed" type="checkbox" class="mt-1" data-testid="legacy-confirm" /><span>{{ t('promptInjection.legacyConfirm') }}</span></label>
                 </fieldset>
                 <div class="border-t border-gray-200 pt-3 dark:border-dark-700">
                   <p v-if="editor.error" role="alert" class="mb-3 text-sm text-red-600 dark:text-red-400" data-testid="save-error">{{ editor.error }}</p><p v-if="editor.notice" role="status" class="mb-3 text-sm text-emerald-700 dark:text-emerald-400" data-testid="save-notice">{{ editor.notice }}</p>
-                  <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-gray-500" data-testid="save-scope">{{ t('promptInjection.saveScope', { account: accountName(activeId) }) }}</p><button type="submit" class="btn btn-primary" :disabled="saving || importing || !!pendingImport || (!!editor.legacy && !editor.legacyConfirmed)" data-testid="save-config">{{ t(saving ? 'promptInjection.saving' : 'promptInjection.save') }}</button></div>
+                  <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-gray-500" data-testid="save-scope">{{ t('promptInjection.saveScope', { account: accountName(activeId) }) }}</p><button type="submit" class="btn btn-primary" :disabled="saving || importing || !!pendingImport || editor.conflict || editor.serverUnknown || (!!editor.legacy && !editor.legacyConfirmed)" data-testid="save-config">{{ t(saving ? 'promptInjection.saving' : 'promptInjection.save') }}</button></div>
                 </div>
               </form>
             </template>
@@ -114,13 +121,17 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { getAll as getGroups } from '@/api/admin/groups'
-import { getPromptInjection, getPromptInjectionModels, savePromptInjection, type PromptInjectionConfig, type PromptInjectionRule } from '@/api/admin/promptInjection'
+import { getPromptInjection, getPromptInjectionModels, savePromptInjection, disablePromptInjection, type PromptInjectionConfig, type PromptInjectionRule } from '@/api/admin/promptInjection'
 import { decodeAccountPromptConfig, encodeAccountPromptConfig, parsePromptInjectionFile, serializePromptInjectionFile, validateAccountPromptDraft, type AccountPromptDraft } from '@/utils/promptInjectionConfig'
 import type { AccountListItem } from '@/types'
 
 interface Editor {
   draft: AccountPromptDraft
   baseline: string
+  serverConfig: PromptInjectionConfig
+  serverRevision: number
+  serverUnknown: boolean
+  conflict: boolean
   legacy: PromptInjectionConfig | null
   legacyConfirmed: boolean
   error: string
@@ -141,6 +152,13 @@ let accountsRevision = 0, selectionRevision = 0, modelsRevision = 0, disposed = 
 let accountsController: AbortController | undefined, configController: AbortController | undefined, modelsController: AbortController | undefined
 const accountName = (id: number) => `${knownAccounts.value.get(id)?.name || ''} #${id}`.trim()
 const fingerprint = (draft: AccountPromptDraft) => JSON.stringify({ ...draft, models: [...draft.models].sort() })
+const configFingerprint = (config: PromptInjectionConfig) => {
+  const rule = (value: PromptInjectionRule) => [value.enabled, value.position, value.prompt]
+  return JSON.stringify([config.enabled, config.default ? rule(config.default) : null,
+    Object.entries(config.models ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([model, value]) => [model, rule(value)])])
+}
+const copyConfig = (config: PromptInjectionConfig): PromptInjectionConfig => JSON.parse(JSON.stringify(config))
+const validRevision = (revision: unknown): revision is number => typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER
 const isDirty = (id: number) => {
   const state = editors.value.get(id)
   return !!state && fingerprint(state.draft) !== state.baseline
@@ -180,21 +198,67 @@ function selectAccount(id: number) {
   selectionRevision++; configController?.abort(); modelsController?.abort()
   activeId.value = id; configError.value = ''; fileError.value = ''; pendingImport.value = null; importing.value = false
   configLoading.value = false
-  if (!editors.value.has(id)) void loadConfig(id)
+  void loadConfig(id)
   void loadModels(id)
 }
-async function loadConfig(id: number) {
+async function loadConfig(id: number, discardDraft = false) {
   const revision = ++selectionRevision
   configController?.abort(); configController = new AbortController()
   configLoading.value = true; configError.value = ''
   try {
     const data = await getPromptInjection(id, configController.signal)
     if (disposed || revision !== selectionRevision || activeId.value !== id) return
-    if (data.account_id !== id) throw new Error('Account mismatch')
+    if (data.account_id !== id || !validRevision(data.revision)) throw new Error('Invalid account snapshot')
+    const existing = editors.value.get(id)
+    if (existing && !discardDraft && (isDirty(id) || existing.conflict)) {
+      existing.conflict = existing.conflict || data.revision !== existing.serverRevision || configFingerprint(data.config) !== configFingerprint(existing.serverConfig)
+      existing.serverConfig = copyConfig(data.config)
+      existing.serverRevision = data.revision
+      existing.serverUnknown = false
+      existing.error = ''
+      existing.notice = ''
+      return
+    }
     const decoded = decodeAccountPromptConfig(data.config)
-    editors.value.set(id, { ...decoded, baseline: fingerprint(decoded.draft), legacyConfirmed: false, error: '', notice: '' })
+    editors.value.set(id, { ...decoded, baseline: fingerprint(decoded.draft), serverConfig: copyConfig(data.config), serverRevision: data.revision, serverUnknown: false, conflict: false, legacyConfirmed: false, error: '', notice: '' })
   } catch { if (!disposed && revision === selectionRevision) configError.value = t('promptInjection.loadFailed') }
   finally { if (!disposed && revision === selectionRevision) configLoading.value = false }
+}
+function clearDraftNotice() {
+  if (!editor.value) return
+  editor.value.notice = ''
+  editor.value.error = ''
+}
+async function changeEnabled(enabled: boolean) {
+  const id = activeId.value, state = editor.value
+  if (!id || !state || saving.value || importing.value) return
+  clearDraftNotice()
+  if (enabled) {
+    state.draft.enabled = true
+    return
+  }
+  const previous = state.draft.enabled
+  saving.value = true
+  try {
+    const result = await disablePromptInjection(id)
+    if (disposed) return
+    if (result.account_id !== id || result.config.enabled !== false || !validRevision(result.revision) || result.revision <= state.serverRevision) throw new Error('Disable was not confirmed')
+    const expected = { ...state.serverConfig, enabled: false }
+    state.conflict = state.conflict || configFingerprint(result.config) !== configFingerprint(expected)
+    state.serverConfig = copyConfig(result.config)
+    state.serverRevision = result.revision
+    state.serverUnknown = false
+    state.draft.enabled = false
+    state.baseline = fingerprint(decodeAccountPromptConfig(result.config).draft)
+    if (state.legacy) state.legacy = copyConfig(result.config)
+    state.notice = t('promptInjection.disableSuccess')
+  } catch {
+    if (!disposed) {
+      state.draft.enabled = previous
+      state.serverUnknown = true
+      state.error = t('promptInjection.disableFailed')
+    }
+  } finally { if (!disposed) saving.value = false }
 }
 async function loadModels(id: number) {
   const revision = ++modelsRevision
@@ -245,29 +309,55 @@ function exportJson() {
 }
 async function save() {
   const id = activeId.value, state = editor.value
-  if (!id || !state || saving.value || importing.value || pendingImport.value || configLoading.value || configError.value || (state.legacy && !state.legacyConfirmed)) return
+  if (!id || !state || saving.value || importing.value || pendingImport.value || configLoading.value || configError.value || state.conflict || state.serverUnknown || (state.legacy && !state.legacyConfirmed)) return
   state.error = ''; state.notice = ''
   try { validateAccountPromptDraft(state.draft) } catch { state.error = t('promptInjection.invalidDraft'); return }
   const snapshot = { ...state.draft, models: [...state.draft.models] }, config = encodeAccountPromptConfig(snapshot)
+  let submitted = false
   saving.value = true
   try {
-    const result = await savePromptInjection([id], config)
+    const current = await getPromptInjection(id)
+    if (disposed) return
+    if (current.account_id !== id || !validRevision(current.revision)) throw new Error('Invalid account snapshot')
+    if (current.revision !== state.serverRevision || configFingerprint(current.config) !== configFingerprint(state.serverConfig)) {
+      state.serverConfig = copyConfig(current.config)
+      state.serverRevision = current.revision
+      state.conflict = true
+      return
+    }
+    const expectedRevision = state.serverRevision
+    submitted = true
+    const result = await savePromptInjection([id], config, expectedRevision)
     if (disposed) return
     if (result.success !== 1 || result.failed !== 0 || result.results.length !== 1
       || result.results[0].account_id !== id || !result.results[0].success
       || (result.success_ids && (result.success_ids.length !== 1 || result.success_ids[0] !== id))
       || (result.failed_ids && result.failed_ids.length > 0)) {
+      state.serverUnknown = true
       state.error = t('promptInjection.saveFailed'); return
     }
     try {
       const saved = await getPromptInjection(id)
       if (disposed) return
       const decoded = decodeAccountPromptConfig(saved.config)
-      if (saved.account_id !== id || decoded.legacy || fingerprint(decoded.draft) !== fingerprint(snapshot)) throw new Error('Saved configuration mismatch')
+      if (saved.account_id !== id || !validRevision(saved.revision) || saved.revision !== expectedRevision + 1 || decoded.legacy || fingerprint(decoded.draft) !== fingerprint(snapshot)) throw new Error('Saved configuration mismatch')
       state.baseline = fingerprint(snapshot); state.legacy = null; state.legacyConfirmed = false
+      state.serverConfig = copyConfig(saved.config); state.serverRevision = saved.revision; state.serverUnknown = false; state.conflict = false
       state.notice = t('promptInjection.saveSuccess', { account: accountName(id) })
-    } catch { if (!disposed) state.error = t('promptInjection.saveUnverified') }
-  } catch { if (!disposed) state.error = t('promptInjection.saveFailed') }
+    } catch { if (!disposed) { state.serverUnknown = true; state.error = t('promptInjection.saveUnverified') } }
+  } catch (error) {
+    if (!disposed) {
+      const apiError = error as { code?: string | number; reason?: string }
+      if (apiError?.reason === 'PROMPT_INJECTION_CONFLICT' || apiError?.code === 'PROMPT_INJECTION_CONFLICT') {
+        state.conflict = true
+        state.serverUnknown = true
+        state.error = t('promptInjection.externalChange')
+      } else {
+        state.serverUnknown = submitted
+        state.error = t('promptInjection.saveFailed')
+      }
+    }
+  }
   finally { if (!disposed) saving.value = false }
 }
 onMounted(() => {

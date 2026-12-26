@@ -40,7 +40,7 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 			completed := func(turn int) []byte {
 				return []byte(fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_injection_%d","model":"gpt-5.1","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`, turn))
 			}
-			capture := &openAIWSCaptureConn{events: [][]byte{completed(1), completed(2)}}
+			capture := &openAIWSCaptureConn{events: [][]byte{completed(1), completed(2), completed(3), completed(4)}}
 			dialer := &openAIWSCaptureDialer{conn: capture}
 			passthroughUpstream := newStagedPassthroughConn()
 			defer passthroughUpstream.Close()
@@ -50,6 +50,8 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 			httpUpstream := &httpUpstreamRecorder{responses: []*http.Response{
 				{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(completed(1)) + "\n\n"))},
 				{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(completed(2)) + "\n\n"))},
+				{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(completed(3)) + "\n\n"))},
+				{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(completed(4)) + "\n\n"))},
 			}}
 			account := &Account{
 				ID: 30, Name: "prompt-injection-ws", Platform: PlatformOpenAI,
@@ -64,11 +66,17 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 				openaiWSPool: pool, openaiWSPassthroughDialer: &stagedPassthroughDialer{conn: passthroughUpstream},
 			}
 			done := make(chan error, 1)
-			settled := make(chan struct{}, 2)
+			settled := make(chan struct{}, 4)
 			hooks := &OpenAIWSIngressHooks{AfterTurn: func(turn int, result *OpenAIForwardResult, turnErr error) {
 				if turnErr == nil && result != nil {
-					if turn == 1 {
+					if turn == 2 {
 						repo.setAccount(gatewayPromptTestAccount(account.ID, "second turn policy"))
+					} else if turn == 3 {
+						disabled := gatewayPromptTestAccount(account.ID, "second turn policy")
+						policy := disabled.Extra[AccountPromptInjectionExtraKey].(AccountPromptInjectionConfig)
+						policy.Enabled = false
+						disabled.Extra[AccountPromptInjectionExtraKey] = policy
+						repo.setAccount(disabled)
 					}
 					settled <- struct{}{}
 				}
@@ -96,13 +104,28 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
 			require.NoError(t, err)
 			defer client.CloseNow()
-			var passthroughBodies [][]byte
-			for turn := 1; turn <= 2; turn++ {
-				payload := fmt.Sprintf(`{"type":"response.create","model":"gpt-5.1","instructions":"client instruction","input":"task %d","stream":false}`, turn)
-				if turn == 2 {
-					payload = `{"type":"response.create","instructions":"client instruction","input":"task 2","stream":false}`
+			var passthroughBodies, bodies [][]byte
+			previousInstructions := "client instruction"
+			for turn := 1; turn <= 4; turn++ {
+				developer := "original developer instruction"
+				if turn > 1 {
+					start := strings.Index(previousInstructions, accountPromptInjectionBegin)
+					end := strings.Index(previousInstructions, accountPromptInjectionEnd)
+					require.GreaterOrEqual(t, start, 0)
+					require.Greater(t, end, start)
+					developer += "\n\n" + previousInstructions[start:end+len(accountPromptInjectionEnd)] + "\n\n"
 				}
-				require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(payload)))
+				payload := map[string]any{
+					"type": "response.create", "instructions": previousInstructions, "stream": false,
+					"input": []any{
+						map[string]any{"role": "user", "content": fmt.Sprintf("task %d", turn)},
+						map[string]any{"role": "developer", "content": developer},
+					},
+				}
+				if turn == 1 {
+					payload["model"] = "gpt-5.1"
+				}
+				require.NoError(t, client.Write(ctx, coderws.MessageText, promptInjectionJSON(t, payload)))
 				if mode == OpenAIWSIngressModePassthrough {
 					select {
 					case wire := <-passthroughUpstream.writes:
@@ -124,6 +147,39 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal("turn did not settle")
 				}
+				var wire []byte
+				if mode == OpenAIWSIngressModeHTTPBridge {
+					require.Len(t, httpUpstream.bodies, turn)
+					wire = httpUpstream.bodies[turn-1]
+				} else if mode == OpenAIWSIngressModePassthrough {
+					wire = passthroughBodies[turn-1]
+				} else {
+					capture.mu.Lock()
+					captured := append([]map[string]any(nil), capture.writes...)
+					capture.mu.Unlock()
+					require.Len(t, captured, turn)
+					wire = payloadAsJSONBytes(captured[turn-1])
+				}
+				bodies = append(bodies, wire)
+				instructions := gatewayPromptWSInstructionText(wire)
+				require.Contains(t, instructions, "client instruction")
+				require.Contains(t, instructions, "original developer instruction")
+				require.Equal(t, fmt.Sprintf("task %d", turn), gjson.GetBytes(wire, "input.0.content").String())
+				if turn <= 2 {
+					require.Equal(t, 1, strings.Count(instructions, "first turn policy"))
+					require.NotContains(t, instructions, "second turn policy")
+					require.Equal(t, 1, strings.Count(instructions, accountPromptInjectionBegin))
+				} else if turn == 3 {
+					require.NotContains(t, instructions, "first turn policy")
+					require.Equal(t, 1, strings.Count(instructions, "second turn policy"))
+					require.Equal(t, 1, strings.Count(instructions, accountPromptInjectionBegin))
+				} else {
+					require.NotContains(t, instructions, "first turn policy")
+					require.NotContains(t, instructions, "second turn policy")
+					require.NotContains(t, instructions, accountPromptInjectionBegin)
+					require.NotContains(t, instructions, accountPromptInjectionEnd)
+				}
+				previousInstructions = gjson.GetBytes(wire, "instructions").String()
 			}
 			require.NoError(t, client.Close(coderws.StatusNormalClosure, "done"))
 			select {
@@ -132,24 +188,62 @@ func TestGatewayPromptInjectionWebSocketModesRefreshNextTurn(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("session did not finish")
 			}
-			var bodies [][]byte
-			if mode == OpenAIWSIngressModeHTTPBridge {
-				bodies = httpUpstream.bodies
-			} else if mode == OpenAIWSIngressModePassthrough {
-				bodies = passthroughBodies
-			} else {
-				for _, frame := range capture.writes {
-					bodies = append(bodies, payloadAsJSONBytes(frame))
-				}
-			}
-			require.Len(t, bodies, 2)
-			firstPolicy := gjson.GetBytes(bodies[0], "instructions").String()
-			secondPolicy := gjson.GetBytes(bodies[1], "instructions").String()
-			require.Contains(t, firstPolicy, "first turn policy")
-			require.Contains(t, secondPolicy, "second turn policy")
-			require.NotContains(t, secondPolicy, "first turn policy")
-			require.Contains(t, secondPolicy, "client instruction")
-			require.Equal(t, 1, strings.Count(secondPolicy, accountPromptInjectionBegin))
+			require.Len(t, bodies, 4)
 		})
+	}
+}
+
+func gatewayPromptWSInstructionText(body []byte) string {
+	text := gjson.GetBytes(body, "instructions").String()
+	for _, item := range gjson.GetBytes(body, "input").Array() {
+		if role := item.Get("role").String(); role != "system" && role != "developer" {
+			continue
+		}
+		content := item.Get("content")
+		if content.Type == gjson.String {
+			text += content.String()
+		} else {
+			for _, block := range content.Array() {
+				text += block.Get("text").String()
+			}
+		}
+	}
+	return text
+}
+
+func TestGatewayPromptInjectionNestedWebSocketPolicyLifecycle(t *testing.T) {
+	account := gatewayPromptTestAccount(31, "first turn policy")
+	repo := &gatewayPromptPolicyRepository{account: account}
+	svc := &OpenAIGatewayService{accountRepo: repo}
+	ctx := WithGatewayPromptInjection(context.Background())
+	frame := []byte(`{"type":"response.create","response":{"model":"gpt-5.1","instructions":"client instruction","input":[{"role":"developer","content":"original developer instruction"},{"role":"user","content":"task"}]}}`)
+	for turn := 1; turn <= 4; turn++ {
+		if turn == 3 {
+			repo.setAccount(gatewayPromptTestAccount(account.ID, "second turn policy"))
+		} else if turn == 4 {
+			disabled := gatewayPromptTestAccount(account.ID, "second turn policy")
+			policy := disabled.Extra[AccountPromptInjectionExtraKey].(AccountPromptInjectionConfig)
+			policy.Enabled = false
+			disabled.Extra[AccountPromptInjectionExtraKey] = policy
+			repo.setAccount(disabled)
+		}
+		out, err := svc.injectGatewayAccountWSPrompt(ctx, nil, account, "gpt-5.1", frame)
+		require.NoError(t, err)
+		require.Equal(t, "response.create", gjson.GetBytes(out, "type").String())
+		instructions := gatewayPromptWSInstructionText([]byte(gjson.GetBytes(out, "response").Raw))
+		require.Contains(t, instructions, "client instruction")
+		require.Contains(t, instructions, "original developer instruction")
+		if turn <= 2 {
+			require.Equal(t, 1, strings.Count(instructions, "first turn policy"))
+			require.NotContains(t, instructions, "second turn policy")
+		} else if turn == 3 {
+			require.NotContains(t, instructions, "first turn policy")
+			require.Equal(t, 1, strings.Count(instructions, "second turn policy"))
+		} else {
+			require.NotContains(t, instructions, "first turn policy")
+			require.NotContains(t, instructions, "second turn policy")
+			require.NotContains(t, instructions, accountPromptInjectionBegin)
+		}
+		frame = out
 	}
 }

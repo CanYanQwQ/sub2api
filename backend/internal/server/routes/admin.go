@@ -574,6 +574,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.DELETE("/:id/schedulable-timers/:action", h.Admin.Account.CancelSchedulableTimer)
 		accounts.POST("/models/sync-upstream-preview", h.Admin.Account.SyncUpstreamModelsPreview)
 		accounts.GET("/:id/prompt-injection", h.Admin.Account.GetPromptInjection)
+		accounts.POST("/:id/prompt-injection/disable", h.Admin.Account.DisablePromptInjection)
 		accounts.GET("/:id/prompt-injection/models", h.Admin.Account.GetPromptInjectionModels)
 		accounts.PUT("/prompt-injection", h.Admin.Account.SavePromptInjection)
 		accounts.GET("/:id/models", h.Admin.Account.GetAvailableModels)

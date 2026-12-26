@@ -21,8 +21,14 @@ export interface PromptInjectionModels {
 
 export type PromptInjectionSaveResult = Awaited<ReturnType<typeof bulkUpdate>>
 
+export interface PromptInjectionSnapshot {
+  account_id: number
+  config: PromptInjectionConfig
+  revision: number
+}
+
 export async function getPromptInjection(accountId: number, signal?: AbortSignal) {
-  const { data } = await apiClient.get<{ account_id: number; config: PromptInjectionConfig }>(
+  const { data } = await apiClient.get<PromptInjectionSnapshot>(
     `/admin/accounts/${accountId}/prompt-injection`, { signal }
   )
   return data
@@ -35,9 +41,16 @@ export async function getPromptInjectionModels(accountId: number, signal?: Abort
   return data
 }
 
-export async function savePromptInjection(accountIds: number[], config: PromptInjectionConfig) {
+export async function savePromptInjection(accountIds: number[], config: PromptInjectionConfig, expectedRevision: number) {
   const { data } = await apiClient.put<PromptInjectionSaveResult>('/admin/accounts/prompt-injection', {
-    account_ids: accountIds, config
+    account_ids: accountIds, config, expected_revision: expectedRevision
   })
+  return data
+}
+
+export async function disablePromptInjection(accountId: number) {
+  const { data } = await apiClient.post<PromptInjectionSnapshot>(
+    `/admin/accounts/${accountId}/prompt-injection/disable`
+  )
   return data
 }

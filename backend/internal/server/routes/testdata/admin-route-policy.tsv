@@ -103,6 +103,7 @@ GET	/api/v1/admin/accounts/:id/performance/events	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/performance/release	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/prompt-injection	read	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/prompt-injection/models	read	admin	none	false	true	-
+POST	/api/v1/admin/accounts/:id/prompt-injection/disable	write	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/recover-state	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/refresh	write	admin	none	true	true	accounts.refresh
 POST	/api/v1/admin/accounts/:id/refresh-tier	write	admin	none	true	true	-

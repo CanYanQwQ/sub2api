@@ -259,6 +259,7 @@ func TestAdminRoutePolicyAuthenticationContract(t *testing.T) {
 				{"GET", "/api/v1/admin/accounts", true, true, true},
 				{"GET", "/api/v1/admin/accounts/1/cost-guard", false, false, true},
 				{"PUT", "/api/v1/admin/accounts/1/cost-guard", false, false, true},
+				{"POST", "/api/v1/admin/accounts/1/prompt-injection/disable", false, false, true},
 				{"GET", "/api/v1/admin/settings", false, false, true},
 				{"GET", "/api/v1/admin/settings/admin-api-keys", false, false, false},
 				{"GET", "/api/v1/admin/accounts/data", true, false, true},

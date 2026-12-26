@@ -87,6 +87,11 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletionsWithModel(
 
 	compactSource := body
 	body, _ = apicompat.ApplyCodexLegacyContext(ctx, body)
+	cleanedBody, cleanupErr := cleanGatewayResponsesPromptBeforeChat(ctx, body)
+	if cleanupErr != nil {
+		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, "Invalid request instructions", cleanupErr)
+	}
+	body = cleanedBody
 
 	// DeepSeek 原生 /responses 不认识 compaction_trigger：remote compaction v2 会得到
 	// reasoning+message 而非 compaction item，Codex 判 fatal。这里改写成普通总结回合

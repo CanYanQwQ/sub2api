@@ -1257,13 +1257,16 @@ func lockAndMergeAccountProbeExtra(
 	// Resolve omission against the locked row, including a concurrent deletion.
 	// Do this after platform portability so omitted account-wide costs stay fresh;
 	// probe penalties still follow the platform transition's discard contract.
-	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.ModelWhitelistAutoSyncExtraKey, service.TokenProcurementBasisKey, service.ImagePurchasePricesKey, service.AccountProbePenaltyExtraKey, service.AccountPromptInjectionExtraKey} {
+	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.ModelWhitelistAutoSyncExtraKey, service.TokenProcurementBasisKey, service.ImagePurchasePricesKey, service.AccountProbePenaltyExtraKey, service.AccountPromptInjectionExtraKey, service.AccountPromptInjectionRevisionExtraKey} {
 		if service.AccountPlatformChanging(ctx) && key == service.AccountProbePenaltyExtraKey {
 			continue
 		}
 		provided, scoped := service.AccountExtraUpdateFieldProvided(ctx, key)
 		if !scoped {
 			_, provided = extra[key]
+		}
+		if key == service.AccountPromptInjectionExtraKey || key == service.AccountPromptInjectionRevisionExtraKey {
+			provided = false // Only the dedicated policy CAS can replace these keys.
 		}
 		if !provided {
 			delete(extra, key)
@@ -3885,6 +3888,8 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		return 0, nil
 	}
 	updates.Extra = copyJSONMap(stripCodexFingerprintSeedFromExtraUpdate(updates.Extra))
+	delete(updates.Extra, service.AccountPromptInjectionExtraKey)
+	delete(updates.Extra, service.AccountPromptInjectionRevisionExtraKey)
 	// Only ordinary bulk saves reject this input; runtime UpdateExtra remains
 	// available to the dedicated isolation owner.
 	delete(updates.Extra, service.QualityModelIsolationKey)

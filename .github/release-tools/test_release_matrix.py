@@ -265,6 +265,10 @@ class ReleaseMatrixTest(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
         jobs = workflow['jobs']
         self.assertIn('validate-customization', jobs['release']['needs'])
+        self.assertIn('validate-prompt-persistence', jobs['release']['needs'])
+        persistence = '\n'.join(step.get('run', '') for step in jobs['validate-prompt-persistence']['steps'])
+        self.assertIn('-tags=integration ./internal/repository', persistence)
+        self.assertIn('TestAccountPromptInjectionRevisionRejectsStaleReenable', persistence)
         self.assertEqual(jobs['validate-customization']['needs'], 'prepare')
         commands = '\n'.join(step.get('run', '') for step in jobs['validate-customization']['steps'])
         self.assertIn('python .github/release-tools/test_release_matrix.py', commands)

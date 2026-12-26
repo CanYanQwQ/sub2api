@@ -42,6 +42,14 @@ func (r *accountRepository) updateExtra(ctx context.Context, id int64, updates m
 		return err
 	}
 	updates = stripCodexFingerprintSeedFromExtraUpdate(updates)
+	if _, policy := updates[service.AccountPromptInjectionExtraKey]; policy {
+		updates = copyJSONMap(updates)
+		delete(updates, service.AccountPromptInjectionExtraKey)
+	}
+	if _, revision := updates[service.AccountPromptInjectionRevisionExtraKey]; revision {
+		updates = copyJSONMap(updates)
+		delete(updates, service.AccountPromptInjectionRevisionExtraKey)
+	}
 	if len(updates) == 0 {
 		return nil
 	}

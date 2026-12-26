@@ -14,8 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const promptInjectionAccountLimit = 1000
-
 // GetPromptInjection returns only the managed policy, never account credentials.
 func (h *AccountHandler) GetPromptInjection(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
@@ -23,21 +21,57 @@ func (h *AccountHandler) GetPromptInjection(c *gin.Context) {
 	if !ok {
 		return
 	}
-	config, err := service.ParseAccountPromptInjectionConfig(account)
+	state, err := service.ParseAccountPromptInjectionState(account)
 	if err != nil {
 		response.InternalError(c, "Unable to read prompt injection configuration")
 		return
 	}
-	response.Success(c, gin.H{"account_id": account.ID, "config": config})
+	response.Success(c, state)
 }
 
-// SavePromptInjection merges one extra key; unrelated settings and runtime state
-// remain owned by their existing writers. Partial batch failures are explicit.
+// DisablePromptInjection immediately disables the saved policy without accepting
+// an editor draft or replacing the stored prompt and model selection.
+func (h *AccountHandler) DisablePromptInjection(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	if c.Request.Body != nil {
+		body, readErr := io.ReadAll(io.LimitReader(c.Request.Body, 1))
+		if readErr != nil || len(body) != 0 {
+			response.BadRequest(c, "Disable prompt injection does not accept a request body")
+			return
+		}
+	}
+	disabler, ok := h.adminService.(service.AccountPromptInjectionDisabler)
+	if !ok {
+		response.InternalError(c, "Unable to disable prompt injection")
+		return
+	}
+	state, err := disabler.DisableAccountPromptInjection(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrAccountNotFound) {
+			response.NotFound(c, "Account not found")
+		} else if errors.Is(err, service.ErrPromptInjectionAccessDenied) {
+			response.ErrorFrom(c, err)
+		} else {
+			response.InternalError(c, "Unable to disable prompt injection")
+		}
+		return
+	}
+	response.Success(c, state)
+}
+
+// SavePromptInjection requires the policy revision last read by the editor.
+// Older pages cannot overwrite an immediate disable or a newer policy save.
 func (h *AccountHandler) SavePromptInjection(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var input struct {
-		AccountIDs []int64                               `json:"account_ids"`
-		Config     *service.AccountPromptInjectionConfig `json:"config"`
+		AccountIDs       []int64                               `json:"account_ids"`
+		Config           *service.AccountPromptInjectionConfig `json:"config"`
+		ExpectedRevision *int64                                `json:"expected_revision"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 	decoder := json.NewDecoder(c.Request.Body)
@@ -46,8 +80,8 @@ func (h *AccountHandler) SavePromptInjection(c *gin.Context) {
 		response.BadRequest(c, "Invalid prompt injection configuration")
 		return
 	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) || input.Config == nil || len(input.AccountIDs) == 0 || len(input.AccountIDs) > promptInjectionAccountLimit {
-		response.BadRequest(c, "Select 1 to 1000 accounts and provide a configuration")
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) || input.Config == nil || len(input.AccountIDs) != 1 || input.AccountIDs[0] <= 0 || input.ExpectedRevision == nil || *input.ExpectedRevision < 0 || *input.ExpectedRevision >= service.AccountPromptInjectionMaxRevision {
+		response.BadRequest(c, "Select one account and provide its current expected_revision; refresh an older page before saving")
 		return
 	}
 	updates := map[string]any{service.AccountPromptInjectionExtraKey: input.Config}
@@ -55,46 +89,31 @@ func (h *AccountHandler) SavePromptInjection(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
-	seen := make(map[int64]bool, len(input.AccountIDs))
-	for _, id := range input.AccountIDs {
-		if id <= 0 || seen[id] {
-			response.BadRequest(c, "Account IDs must be positive and unique")
-			return
-		}
-		seen[id] = true
-	}
-	accounts, err := h.adminService.GetAccountsByIDs(c.Request.Context(), input.AccountIDs)
-	if err != nil {
-		response.ErrorFrom(c, err)
+	writer, ok := h.adminService.(service.AccountPromptInjectionWriter)
+	if !ok {
+		response.InternalError(c, "Unable to save prompt injection configuration")
 		return
 	}
-	exists := make(map[int64]bool, len(accounts))
-	for _, account := range accounts {
-		if account != nil {
-			exists[account.ID] = true
-		}
+	id := input.AccountIDs[0]
+	_, err := writer.SaveAccountPromptInjection(c.Request.Context(), id, *input.ExpectedRevision, *input.Config)
+	if errors.Is(err, service.ErrPromptInjectionConflict) || errors.Is(err, service.ErrPromptInjectionAccessDenied) {
+		response.ErrorFrom(c, err)
+		return
 	}
 	result := service.BulkUpdateAccountsResult{
 		SuccessIDs: []int64{}, FailedIDs: []int64{}, Results: []service.BulkUpdateAccountResult{},
 	}
-	for _, id := range input.AccountIDs {
-		item := service.BulkUpdateAccountResult{AccountID: id}
-		if !exists[id] {
+	item := service.BulkUpdateAccountResult{AccountID: id, Success: err == nil}
+	if err == nil {
+		result.Success, result.SuccessIDs = 1, []int64{id}
+	} else {
+		result.Failed, result.FailedIDs = 1, []int64{id}
+		item.Error = "Unable to save prompt injection configuration"
+		if errors.Is(err, service.ErrAccountNotFound) {
 			item.Error = "Account not found"
-		} else if err := h.adminService.UpdateAccountExtra(c.Request.Context(), id, updates); err != nil {
-			item.Error = "Unable to save prompt injection configuration"
-		} else {
-			item.Success = true
 		}
-		if item.Success {
-			result.Success++
-			result.SuccessIDs = append(result.SuccessIDs, id)
-		} else {
-			result.Failed++
-			result.FailedIDs = append(result.FailedIDs, id)
-		}
-		result.Results = append(result.Results, item)
 	}
+	result.Results = append(result.Results, item)
 	response.Success(c, result)
 }
 

@@ -241,7 +241,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	case APIProtocolChatCompletions:
 		SetActualOpenAIUpstreamEndpoint(c, grokChatRawEndpoint)
 		if convertResponsesShape {
-			chatBody, err := s.convertResponsesShapedChatBody(body, account)
+			chatBody, err := s.convertResponsesShapedChatBody(ctx, body, account)
 			if err != nil {
 				return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), err)
 			}

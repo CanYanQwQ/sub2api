@@ -37,7 +37,15 @@ func TestAccountPromptInjectionIntentPreservesLatestPolicyAtRowLock(t *testing.T
 						return map[string]any{"enabled": true, "default": map[string]any{"enabled": true, "position": "prepend", "prompt": prompt}}
 					}
 					old, latest := policy("old policy"), policy("latest administrator policy")
-					require.NoError(t, repo.UpdateExtra(ctx, account.ID, map[string]any{service.AccountPromptInjectionExtraKey: old}))
+					writePolicy := func(ctx context.Context, revision int64, policy map[string]any) error {
+						config, err := service.ParseAccountPromptInjectionConfig(&service.Account{Extra: map[string]any{service.AccountPromptInjectionExtraKey: policy}})
+						if err != nil {
+							return err
+						}
+						_, err = repo.(service.AccountPromptInjectionWriter).SaveAccountPromptInjection(ctx, account.ID, revision, config)
+						return err
+					}
+					require.NoError(t, writePolicy(ctx, 0, old))
 					gate := &accountExtraIntentReadRepo{AdminAccountRepository: repo}
 					read := false
 					gate.afterRead = func(ctx context.Context, stale *service.Account) error {
@@ -47,9 +55,9 @@ func TestAccountPromptInjectionIntentPreservesLatestPolicyAtRowLock(t *testing.T
 							_, err := integrationDB.ExecContext(ctx, `UPDATE accounts SET extra=extra-'system_prompt_injection' WHERE id=$1`, account.ID)
 							return err
 						}
-						return repo.UpdateExtra(ctx, account.ID, map[string]any{service.AccountPromptInjectionExtraKey: latest})
+						return writePolicy(ctx, 1, latest)
 					}
-					extra := map[string]any{"other_setting": "saved"}
+					extra := map[string]any{"other_setting": "saved", service.AccountPromptInjectionExtraKey: policy("stale ordinary edit"), service.AccountPromptInjectionRevisionExtraKey: int64(1)}
 					if observer {
 						ctx = service.WithObserverScope(ctx, []int64{groupID})
 						extra[service.AccountPromptInjectionExtraKey] = policy("observer cannot set this")

@@ -42,7 +42,7 @@ func TestAccountPromptInjectionObserverWritesStripOnlyPolicy(t *testing.T) {
 		for _, observer := range []bool{false, true} {
 			t.Run(route+map[bool]string{false: "/admin", true: "/observer"}[observer], func(t *testing.T) {
 				policy := promptInjectionAccount("prepend", "administrator policy").Extra[AccountPromptInjectionExtraKey]
-				extra := map[string]any{AccountPromptInjectionExtraKey: policy, "other_setting": "saved"}
+				extra := map[string]any{AccountPromptInjectionExtraKey: policy, AccountPromptInjectionRevisionExtraKey: int64(99), "other_setting": "saved"}
 				repo := &promptInjectionAccessRepo{longContextBillingRepoStub: longContextBillingRepoStub{account: &Account{
 					ID: 1, Name: "original", Platform: PlatformAnthropic, Type: AccountTypeAPIKey,
 					Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{25},
@@ -78,14 +78,15 @@ func TestAccountPromptInjectionObserverWritesStripOnlyPolicy(t *testing.T) {
 					received = repo.updates
 				}
 				require.Equal(t, "saved", received["other_setting"])
-				if observer {
+				if observer || (route != "admin-create" && route != "account-create") {
 					require.NotContains(t, received, AccountPromptInjectionExtraKey)
 				} else {
 					require.Equal(t, policy, received[AccountPromptInjectionExtraKey])
 				}
+				require.NotContains(t, received, AccountPromptInjectionRevisionExtraKey)
 				if route == "admin-update" || route == "account-update" {
 					require.True(t, repo.scoped)
-					require.Equal(t, !observer, repo.provided, "observer policy is stripped before repository ownership intent")
+					require.False(t, repo.provided, "ordinary editors cannot own the revision-checked policy")
 				}
 				require.Equal(t, policy, extra[AccountPromptInjectionExtraKey], "stripping must clone the caller map")
 			})
@@ -100,8 +101,13 @@ func TestAccountPromptInjectionOmittedUpdateDoesNotOwnStoredPolicy(t *testing.T)
 		require.True(t, scoped)
 		require.False(t, provided)
 	}
-	ctx := withAccountExtraUpdateFields(context.Background(), map[string]any{AccountPromptInjectionExtraKey: nil})
+	ctx := withAccountExtraUpdateFields(context.Background(), accountPromptInjectionWritableExtra(context.Background(), map[string]any{
+		AccountPromptInjectionExtraKey: nil, AccountPromptInjectionRevisionExtraKey: int64(3),
+	}))
 	provided, scoped := AccountExtraUpdateFieldProvided(ctx, AccountPromptInjectionExtraKey)
 	require.True(t, scoped)
-	require.True(t, provided, "an explicit administrator clear retains ownership")
+	require.False(t, provided, "ordinary administrator edits cannot clear a revision-checked policy")
+	provided, scoped = AccountExtraUpdateFieldProvided(ctx, AccountPromptInjectionRevisionExtraKey)
+	require.True(t, scoped)
+	require.False(t, provided)
 }

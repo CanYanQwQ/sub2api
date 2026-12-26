@@ -56,6 +56,16 @@ func GatewayPromptInjectionRequest() gin.HandlerFunc {
 	}
 }
 
+// Responses-to-Chat conversion can turn mid-history system/developer items into
+// user messages. Remove our old fragments while their original roles are still
+// available; the final send hook applies the current account policy afterward.
+func cleanGatewayResponsesPromptBeforeChat(ctx context.Context, body []byte) ([]byte, error) {
+	if scope, _ := ctx.Value(gatewayPromptInjectionContextKey{}).(*gatewayPromptInjectionScope); scope == nil {
+		return body, nil
+	}
+	return InjectAccountSystemPrompt(nil, "responses", "", body)
+}
+
 func (s *OpenAIGatewayService) injectGatewayAccountPrompt(ctx context.Context, c *gin.Context, account *Account, protocol, model string, body []byte) ([]byte, error) {
 	scope, _ := ctx.Value(gatewayPromptInjectionContextKey{}).(*gatewayPromptInjectionScope)
 	if scope == nil {

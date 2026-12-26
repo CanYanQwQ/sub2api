@@ -261,7 +261,7 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository,
 
 // Create 创建账号
 func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (*Account, error) {
-	req.Extra = accountPromptInjectionWritableExtra(ctx, req.Extra)
+	req.Extra = accountPromptInjectionCreateExtra(ctx, req.Extra)
 	if err := ValidateAccountPromptInjectionExtra(req.Extra); err != nil {
 		return nil, err
 	}
