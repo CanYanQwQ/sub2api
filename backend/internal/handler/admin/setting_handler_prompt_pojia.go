@@ -12,16 +12,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// poemiaTemplateView is the admin-facing shape of the master template; the
+// extra flag lets the UI label the bundled default corpus.
+type poemiaTemplateView struct {
+	System    string `json:"system"`
+	Tail      string `json:"tail"`
+	Anchor    string `json:"anchor"`
+	IsDefault bool   `json:"isDefault"`
+}
+
 // GetPromptPojiaTemplate returns the site-wide po-jia master corpus (three
 // layers) without account credentials or per-account state.
 func (h *SettingHandler) GetPromptPojiaTemplate(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	template, err := h.settingService.GetPromptPojiaTemplate(c.Request.Context())
+	template, isDefault, err := h.settingService.GetPromptPojiaTemplateWithSource(c.Request.Context())
 	if err != nil {
 		response.InternalError(c, "Unable to read po-jia template")
 		return
 	}
-	response.Success(c, template)
+	response.Success(c, poemiaTemplateView{
+		System: template.System, Tail: template.Tail, Anchor: template.Anchor, IsDefault: isDefault,
+	})
 }
 
 // UpdatePromptPojiaTemplate replaces the master corpus. Every account in

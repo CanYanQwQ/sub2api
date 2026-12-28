@@ -6,6 +6,7 @@
         <button type="button" class="btn btn-secondary px-2 py-1 text-sm" :disabled="saving" data-testid="poemia-modal-close" @click="close">{{ t('promptInjection.cancel') }}</button>
       </div>
       <p class="text-xs text-gray-500">{{ t('promptInjection.poemiaModalHint') }}</p>
+      <p v-if="template.isDefault" class="text-xs text-amber-700 dark:text-amber-400" data-testid="poemia-default-hint">{{ t('promptInjection.poemiaDefaultHint') }}</p>
       <p v-if="error || localError" role="alert" class="text-sm text-red-600 dark:text-red-400" data-testid="poemia-modal-error">{{ error || localError }}</p>
       <label class="block text-sm font-medium" for="poemia-system">{{ t('promptInjection.poemiaLayerSystemLabel') }}</label>
       <textarea id="poemia-system" v-model="system" class="input min-h-40 w-full font-mono text-sm" rows="8" data-testid="poemia-system" @input="clearError" />
@@ -40,7 +41,9 @@ const tailBytes = computed(() => size(tail.value))
 const anchorBytes = computed(() => size(anchor.value))
 const maxSegmentBytes = 65536
 
-watch(() => props.open, open => {
+// Re-sync whenever the dialog opens or the master template arrives late from
+// the async load, so the textareas never stay stale-empty.
+watch([() => props.open, () => props.template], ([open]) => {
   if (!open) return
   system.value = props.template.system
   tail.value = props.template.tail

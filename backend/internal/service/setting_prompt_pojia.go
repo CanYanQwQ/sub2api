@@ -4,26 +4,61 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	_ "embed"
+	"fmt"
+	"sync"
 )
 
-// GetPromptPojiaTemplate reads the site-wide po-jia master template. A missing
-// setting is a valid empty template, not an error; the gateway injects nothing
-// but still strips stale fragments while the template stays empty.
+//go:embed pojia_default_template.json
+var pojiaDefaultTemplateRaw string
+
+var pojiaDefaultTemplateOnce sync.Once
+var pojiaDefaultTemplate AccountPojiaTemplate
+var pojiaDefaultTemplateErr error
+
+// DefaultPromptPojiaTemplate returns the bundled po-jia corpus compiled from
+// the canonical prompt pack (persona header, iron rules, constitution,
+// normalization, taming contract, symbol clause, v30 base, anti-refusal
+// contract, authorization chain). It is used only while the site has never
+// saved a master template, so the feature works out of the box and the
+// administrator edits a real corpus instead of three empty boxes.
+func DefaultPromptPojiaTemplate() (AccountPojiaTemplate, error) {
+	pojiaDefaultTemplateOnce.Do(func() {
+		pojiaDefaultTemplate, pojiaDefaultTemplateErr = ParseAccountPojiaTemplate(pojiaDefaultTemplateRaw)
+	})
+	if pojiaDefaultTemplateErr != nil {
+		return AccountPojiaTemplate{}, fmt.Errorf("bundled po-jia template: %w", pojiaDefaultTemplateErr)
+	}
+	return pojiaDefaultTemplate, nil
+}
+
+// GetPromptPojiaTemplate reads the site-wide po-jia master template. A
+// never-saved setting falls back to the bundled default corpus; an explicitly
+// saved empty template stays empty so administrators can clear it on purpose.
 func (s *SettingService) GetPromptPojiaTemplate(ctx context.Context) (AccountPojiaTemplate, error) {
+	template, _, err := s.GetPromptPojiaTemplateWithSource(ctx)
+	return template, err
+}
+
+// GetPromptPojiaTemplateWithSource reports whether the returned corpus is the
+// bundled default (never saved) so the admin UI can label it as such.
+func (s *SettingService) GetPromptPojiaTemplateWithSource(ctx context.Context) (AccountPojiaTemplate, bool, error) {
 	if s == nil || s.settingRepo == nil {
-		return AccountPojiaTemplate{}, nil
+		template, err := DefaultPromptPojiaTemplate()
+		return template, true, err
 	}
 	dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gatewayForwardingDBTimeout)
 	defer cancel()
 	raw, err := s.settingRepo.GetValue(dbCtx, SettingKeyPromptPojiaTemplate)
 	if errors.Is(err, ErrSettingNotFound) {
-		// A never-saved template is a valid empty corpus, not a failure.
-		return AccountPojiaTemplate{}, nil
+		template, defaultErr := DefaultPromptPojiaTemplate()
+		return template, true, defaultErr
 	}
 	if err != nil {
-		return AccountPojiaTemplate{}, err
+		return AccountPojiaTemplate{}, false, err
 	}
-	return ParseAccountPojiaTemplate(raw)
+	template, parseErr := ParseAccountPojiaTemplate(raw)
+	return template, false, parseErr
 }
 
 // SavePromptPojiaTemplate validates and stores the master template. Saving

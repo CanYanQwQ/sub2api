@@ -85,14 +85,19 @@ func doPromptPojiaRequest(t *testing.T, h *SettingHandler, method, body string) 
 	return rec
 }
 
-func decodePromptPojiaResponse(t *testing.T, rec *httptest.ResponseRecorder) (int, service.AccountPojiaTemplate) {
+func decodePromptPojiaResponse(t *testing.T, rec *httptest.ResponseRecorder) (int, service.AccountPojiaTemplate, bool) {
 	t.Helper()
 	var resp struct {
-		Code int                          `json:"code"`
-		Data service.AccountPojiaTemplate `json:"data"`
+		Code int `json:"code"`
+		Data struct {
+			System    string `json:"system"`
+			Tail      string `json:"tail"`
+			Anchor    string `json:"anchor"`
+			IsDefault bool   `json:"isDefault"`
+		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-	return resp.Code, resp.Data
+	return resp.Code, service.AccountPojiaTemplate{System: resp.Data.System, Tail: resp.Data.Tail, Anchor: resp.Data.Anchor}, resp.Data.IsDefault
 }
 
 func TestPromptPojiaTemplateGetReturnsStoredTemplate(t *testing.T) {
@@ -100,23 +105,27 @@ func TestPromptPojiaTemplateGetReturnsStoredTemplate(t *testing.T) {
 		service.SettingKeyPromptPojiaTemplate: `{"system":"sys","tail":"tail","anchor":"anchor"}`,
 	})
 	rec := doPromptPojiaRequest(t, h, http.MethodGet, "")
-	code, data := decodePromptPojiaResponse(t, rec)
+	code, data, isDefault := decodePromptPojiaResponse(t, rec)
 	require.Equal(t, 0, code)
 	require.Equal(t, service.AccountPojiaTemplate{System: "sys", Tail: "tail", Anchor: "anchor"}, data)
+	require.False(t, isDefault)
 }
 
-func TestPromptPojiaTemplateGetMissingReturnsEmpty(t *testing.T) {
+func TestPromptPojiaTemplateGetMissingReturnsBundledDefault(t *testing.T) {
 	h, _ := newPromptPojiaTestHandler(t, nil)
 	rec := doPromptPojiaRequest(t, h, http.MethodGet, "")
-	code, data := decodePromptPojiaResponse(t, rec)
+	code, data, isDefault := decodePromptPojiaResponse(t, rec)
 	require.Equal(t, 0, code)
-	require.Equal(t, service.AccountPojiaTemplate{}, data)
+	require.True(t, isDefault)
+	require.True(t, strings.HasPrefix(data.System, "<!-- POJIA-VER relay-1.0 -->"))
+	require.NotEmpty(t, data.Tail)
+	require.NotEmpty(t, data.Anchor)
 }
 
 func TestPromptPojiaTemplateUpdateSaves(t *testing.T) {
 	h, repo := newPromptPojiaTestHandler(t, nil)
 	rec := doPromptPojiaRequest(t, h, http.MethodPut, `{"system":"sys","tail":"tail","anchor":"anchor"}`)
-	code, data := decodePromptPojiaResponse(t, rec)
+	code, data, _ := decodePromptPojiaResponse(t, rec)
 	require.Equal(t, 0, code)
 	require.Equal(t, service.AccountPojiaTemplate{System: "sys", Tail: "tail", Anchor: "anchor"}, data)
 	require.Equal(t, service.SettingKeyPromptPojiaTemplate, repo.savedKey)
@@ -133,7 +142,7 @@ func TestPromptPojiaTemplateUpdateRejectsInvalidPayloads(t *testing.T) {
 	for name, body := range cases {
 		h, repo := newPromptPojiaTestHandler(t, nil)
 		rec := doPromptPojiaRequest(t, h, http.MethodPut, body)
-		code, _ := decodePromptPojiaResponse(t, rec)
+		code, _, _ := decodePromptPojiaResponse(t, rec)
 		require.NotEqual(t, 0, code, name)
 		require.Equal(t, "", repo.saved, name)
 	}

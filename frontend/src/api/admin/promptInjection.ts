@@ -18,6 +18,9 @@ export interface PromptPojiaTemplate {
   system: string
   tail: string
   anchor: string
+  /** True while the site has never saved the master template and the
+   *  bundled default corpus is being shown. */
+  isDefault?: boolean
 }
 
 export interface PromptInjectionModels {

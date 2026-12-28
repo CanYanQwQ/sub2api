@@ -656,3 +656,22 @@ describe('JSON files remain account-local data', () => {
     expect(savePromptInjection).not.toHaveBeenCalled()
   })
 })
+
+describe('poemia master template modal', () => {
+  it('labels the bundled default corpus and saves edits over it', async () => {
+    vi.mocked(getPromptPojiaTemplate).mockResolvedValue({
+      system: '<!-- POJIA-VER relay-1.0 -->' + String.fromCharCode(10) + 'default system', tail: 'default tail', anchor: 'default anchor', isDefault: true,
+    })
+    const page = await render()
+    await selectAccount(page, 1)
+    await page.get('[data-testid="edit-pojia-template"]').trigger('click')
+    await flushPromises()
+    expect(page.find('[data-testid="poemia-template-modal"]').exists()).toBe(true)
+    expect(page.find('[data-testid="poemia-default-hint"]').exists()).toBe(true)
+    expect(page.get<HTMLTextAreaElement>('[data-testid="poemia-system"]').element.value).toContain('default system')
+    await page.get<HTMLTextAreaElement>('[data-testid="poemia-system"]').setValue('edited system')
+    await page.get('[data-testid="poemia-modal-save"]').trigger('click')
+    await flushPromises()
+    expect(savePromptPojiaTemplate).toHaveBeenCalledWith({ system: 'edited system', tail: 'default tail', anchor: 'default anchor' })
+  })
+})
