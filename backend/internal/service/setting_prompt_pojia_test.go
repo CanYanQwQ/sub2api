@@ -63,12 +63,21 @@ func TestGetPromptPojiaTemplateFallsBackToBundledDefault(t *testing.T) {
 	require.False(t, AccountPojiaTemplateEmpty(template))
 }
 
-func TestGetPromptPojiaTemplateSavedEmptyStaysEmpty(t *testing.T) {
+func TestGetPromptPojiaTemplateSavedEmptyFallsBackToDefault(t *testing.T) {
 	svc := NewSettingService(&promptPojiaDefaultRepoStub{value: `{"system":"","tail":"","anchor":""}`}, nil)
 	template, isDefault, err := svc.GetPromptPojiaTemplateWithSource(context.Background())
 	require.NoError(t, err)
+	require.True(t, isDefault)
+	require.False(t, AccountPojiaTemplateEmpty(template))
+	require.True(t, strings.HasPrefix(template.System, "<!-- POJIA-VER relay-1.0 -->"))
+}
+
+func TestGetPromptPojiaTemplateSavedContentWins(t *testing.T) {
+	svc := NewSettingService(&promptPojiaDefaultRepoStub{value: `{"system":"mine","tail":"t","anchor":"a"}`}, nil)
+	template, isDefault, err := svc.GetPromptPojiaTemplateWithSource(context.Background())
+	require.NoError(t, err)
 	require.False(t, isDefault)
-	require.True(t, AccountPojiaTemplateEmpty(template))
+	require.Equal(t, AccountPojiaTemplate{System: "mine", Tail: "t", Anchor: "a"}, template)
 }
 
 func TestGetPromptPojiaTemplateWithoutRepoReturnsDefault(t *testing.T) {

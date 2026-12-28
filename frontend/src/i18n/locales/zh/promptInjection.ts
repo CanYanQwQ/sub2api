@@ -91,7 +91,7 @@ export default {
   poemiaInvalidSegment: '每层必须是纯文本，不超过 64 KiB，且不含保留标记。',
   poemiaModalTitle: '修改破甲主模板',
   poemiaModalHint: '纯文本，不执行代码。系统层首行保留维护者的 POJIA-VER 版本戳，使每个注入块携带当前版本。',
-  poemiaDefaultHint: '当前显示内置默认语料（主模板从未保存过）。点「保存模板」后以你的修改为准，并替换所有破甲账号的默认语料。',
+  poemiaDefaultHint: '当前显示内置默认语料（主模板未保存或保存为空）。点「保存模板」后以你的修改为准，并替换所有破甲账号的默认语料。',
   poemiaLayerSystemLabel: '系统层',
   poemiaLayerTailLabel: '尾层（TAIL）',
   poemiaLayerAnchorLabel: '锚点层（ANCHOR）',

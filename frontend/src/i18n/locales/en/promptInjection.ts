@@ -91,7 +91,7 @@ export default {
   poemiaInvalidSegment: 'Each layer must be plain text of at most 64 KiB without reserved markers.',
   poemiaModalTitle: 'Edit Poemia master template',
   poemiaModalHint: 'Plain text only; no code is executed. Keep the POJIA-VER stamp on the first line of the system layer so every block carries the current version.',
-  poemiaDefaultHint: 'This is the bundled default corpus because the master template was never saved. Saving writes your edits and replaces the default for every po-jia account.',
+  poemiaDefaultHint: 'This is the bundled default corpus because the master template was never saved or was saved empty. Saving writes your edits and replaces the default for every po-jia account.',
   poemiaLayerSystemLabel: 'System layer',
   poemiaLayerTailLabel: 'Tail layer (TAIL)',
   poemiaLayerAnchorLabel: 'Anchor layer (ANCHOR)',

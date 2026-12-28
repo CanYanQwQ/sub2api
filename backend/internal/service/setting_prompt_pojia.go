@@ -33,8 +33,10 @@ func DefaultPromptPojiaTemplate() (AccountPojiaTemplate, error) {
 }
 
 // GetPromptPojiaTemplate reads the site-wide po-jia master template. A
-// never-saved setting falls back to the bundled default corpus; an explicitly
-// saved empty template stays empty so administrators can clear it on purpose.
+// never-saved setting, or one saved as an all-empty template by an earlier
+// version, falls back to the bundled default corpus so the po-jia track is
+// never silently empty. Accounts that should inject nothing switch back to
+// the normal track instead of relying on an empty template.
 func (s *SettingService) GetPromptPojiaTemplate(ctx context.Context) (AccountPojiaTemplate, error) {
 	template, _, err := s.GetPromptPojiaTemplateWithSource(ctx)
 	return template, err
@@ -58,7 +60,15 @@ func (s *SettingService) GetPromptPojiaTemplateWithSource(ctx context.Context) (
 		return AccountPojiaTemplate{}, false, err
 	}
 	template, parseErr := ParseAccountPojiaTemplate(raw)
-	return template, false, parseErr
+	if parseErr != nil {
+		return template, false, parseErr
+	}
+	if AccountPojiaTemplateEmpty(template) {
+		// Earlier versions stored an all-empty JSON body; treat it as unset.
+		defaultTemplate, defaultErr := DefaultPromptPojiaTemplate()
+		return defaultTemplate, true, defaultErr
+	}
+	return template, false, nil
 }
 
 // SavePromptPojiaTemplate validates and stores the master template. Saving
