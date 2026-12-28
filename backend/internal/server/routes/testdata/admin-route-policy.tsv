@@ -725,6 +725,8 @@ GET	/api/v1/admin/settings/overload-cooldown	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/overload-cooldown	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/panel-rate-limit	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/panel-rate-limit	write	admin	none	false	true	-
+GET	/api/v1/admin/settings/prompt-pojia-template	read	admin	none	false	true	-
+PUT	/api/v1/admin/settings/prompt-pojia-template	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/rate-limit-429-cooldown	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/rate-limit-429-cooldown	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/rectifier	read	admin	none	false	true	-

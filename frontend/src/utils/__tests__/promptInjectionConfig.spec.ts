@@ -10,12 +10,18 @@ const rule = (overrides: Partial<PromptInjectionRule> = {}): PromptInjectionRule
 })
 
 describe('account prompt configuration files', () => {
-  const file = (overrides: Record<string, unknown> = {}) => JSON.stringify({ version: 1, ...draft(), ...overrides })
+  // Files stay account-local: the poemia mode field is draft-only state.
+  const file = (overrides: Record<string, unknown> = {}) => {
+    const base = draft()
+    return JSON.stringify({ version: 1, enabled: base.enabled, position: base.position, prompt: base.prompt, models: base.models, ...overrides })
+  }
 
   it('exports only the versioned prompt policy and imports an independent draft', () => {
     const input = draft({ models: ['model-a', '__proto__'] })
     const text = serializePromptInjectionFile(input)
-    expect(JSON.parse(text)).toEqual({ version: 1, ...input })
+    expect(JSON.parse(text)).toEqual({
+      version: 1, enabled: input.enabled, position: input.position, prompt: input.prompt, models: input.models
+    })
     expect(Object.keys(JSON.parse(text))).toEqual(['version', 'enabled', 'position', 'prompt', 'models'])
     const first = parsePromptInjectionFile(text)
     const second = parsePromptInjectionFile(text)
@@ -51,6 +57,10 @@ describe('account prompt configuration files', () => {
     const input = JSON.parse(file())
     delete input[field]
     expect(() => parsePromptInjectionFile(JSON.stringify(input))).toThrow()
+  })
+
+  it('rejects a file carrying the draft-only mode field', () => {
+    expect(() => parsePromptInjectionFile(file({ mode: 'normal' }))).toThrow()
   })
 
   it('rejects prototype keys and nested objects without changing their source or global objects', () => {
@@ -110,27 +120,27 @@ describe('account prompt configuration files', () => {
   })
 })
 const draft = (overrides: Partial<AccountPromptDraft> = {}): AccountPromptDraft => ({
-  enabled: true, position: 'append', prompt: 'Keep the original instructions.', models: [], ...overrides
+  enabled: true, position: 'append', prompt: 'Keep the original instructions.', models: [], mode: 'normal', ...overrides
 })
 
 describe('account prompt configuration', () => {
   it('starts without active injection when no rules exist', () => {
     expect(decodeAccountPromptConfig({ enabled: true, models: {} })).toEqual({
-      draft: { enabled: false, position: 'prepend', prompt: '', models: [] }, legacy: null
+      draft: { enabled: false, position: 'prepend', prompt: '', models: [], mode: 'normal' }, legacy: null
     })
   })
 
   it('encodes no selected models as the account default and round trips', () => {
     const input = draft()
     const config = encodeAccountPromptConfig(input)
-    expect(config).toEqual({ enabled: true, default: rule(), models: {} })
+    expect(config).toEqual({ enabled: true, mode: 'normal', default: rule(), models: {} })
     expect(decodeAccountPromptConfig(config)).toEqual({ draft: input, legacy: null })
   })
 
   it('encodes selected models without a fallback default', () => {
     const input = draft({ models: ['model-a', 'model-b'] })
     const config = encodeAccountPromptConfig(input)
-    expect(config).toEqual({ enabled: true, models: { 'model-a': rule(), 'model-b': rule() } })
+    expect(config).toEqual({ enabled: true, mode: 'normal', models: { 'model-a': rule(), 'model-b': rule() } })
     expect(config).not.toHaveProperty('default')
     expect(config.models?.['model-a']).not.toBe(config.models?.['model-b'])
     expect(decodeAccountPromptConfig(config)).toEqual({ draft: input, legacy: null })
@@ -160,7 +170,7 @@ describe('account prompt configuration', () => {
     const config: PromptInjectionConfig = { enabled: true, default: rule(), models: { 'model-a': rule() } }
     const decoded = decodeAccountPromptConfig(config)
     expect(decoded.legacy).toEqual(config)
-    expect(decoded.draft).toEqual({ enabled: false, position: 'prepend', prompt: '', models: [] })
+    expect(decoded.draft).toEqual({ enabled: false, position: 'prepend', prompt: '', models: [], mode: 'normal' })
     decoded.legacy!.default!.prompt = 'changed default'
     decoded.legacy!.models!['model-a'].prompt = 'changed model'
     expect(config.default!.prompt).toBe(rule().prompt)

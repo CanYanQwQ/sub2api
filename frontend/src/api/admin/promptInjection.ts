@@ -9,8 +9,15 @@ export interface PromptInjectionRule {
 
 export interface PromptInjectionConfig {
   enabled: boolean
+  mode?: 'normal' | 'pojia'
   default?: PromptInjectionRule
   models?: Record<string, PromptInjectionRule>
+}
+
+export interface PromptPojiaTemplate {
+  system: string
+  tail: string
+  anchor: string
 }
 
 export interface PromptInjectionModels {
@@ -52,5 +59,15 @@ export async function disablePromptInjection(accountId: number) {
   const { data } = await apiClient.post<PromptInjectionSnapshot>(
     `/admin/accounts/${accountId}/prompt-injection/disable`
   )
+  return data
+}
+
+export async function getPromptPojiaTemplate(signal?: AbortSignal) {
+  const { data } = await apiClient.get<PromptPojiaTemplate>('/admin/settings/prompt-pojia-template', { signal })
+  return data
+}
+
+export async function savePromptPojiaTemplate(template: PromptPojiaTemplate) {
+  const { data } = await apiClient.put<PromptPojiaTemplate>('/admin/settings/prompt-pojia-template', template)
   return data
 }

@@ -26,6 +26,7 @@ type AccountPromptInjectionRule struct {
 
 type AccountPromptInjectionConfig struct {
 	Enabled bool                                  `json:"enabled"`
+	Mode    string                                `json:"mode,omitempty"`
 	Default *AccountPromptInjectionRule           `json:"default,omitempty"`
 	Models  map[string]AccountPromptInjectionRule `json:"models,omitempty"`
 }
@@ -60,11 +61,14 @@ func parseAccountPromptInjectionExtra(extra map[string]any) (AccountPromptInject
 	if err := decoder.Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("system prompt injection: invalid config: %w", err)
 	}
+	if err := parseAccountPromptInjectionMode(cfg.Mode); err != nil {
+		return cfg, err
+	}
 	validateRule := func(rule AccountPromptInjectionRule) error {
 		if rule.Position != "prepend" && rule.Position != "append" && (rule.Enabled || rule.Position != "") {
 			return fmt.Errorf("system prompt injection position must be prepend or append")
 		}
-		if cfg.Enabled && rule.Enabled && strings.TrimSpace(rule.Prompt) == "" {
+		if cfg.Mode != AccountPojiaMode && cfg.Enabled && rule.Enabled && strings.TrimSpace(rule.Prompt) == "" {
 			return fmt.Errorf("enabled system prompt injection requires a prompt")
 		}
 		if len(rule.Prompt) > AccountPromptInjectionMaxPromptBytes {
@@ -94,6 +98,34 @@ func parseAccountPromptInjectionExtra(extra map[string]any) (AccountPromptInject
 	return cfg, nil
 }
 
+func parseAccountPromptInjectionMode(mode string) error {
+	switch mode {
+	case "", AccountPojiaModeNormal, AccountPojiaMode:
+		return nil
+	default:
+		return fmt.Errorf("system prompt injection mode must be normal or %s", AccountPojiaMode)
+	}
+}
+
+// selectAccountPromptRule resolves the effective rule for one outbound model:
+// a per-model override wins, otherwise the account default applies.
+func selectAccountPromptRule(cfg AccountPromptInjectionConfig, model string) *AccountPromptInjectionRule {
+	if !cfg.Enabled {
+		return nil
+	}
+	if specific, exists := cfg.Models[model]; exists {
+		if specific.Enabled {
+			rule := specific
+			return &rule
+		}
+		return nil
+	}
+	if cfg.Default != nil && cfg.Default.Enabled {
+		return cfg.Default
+	}
+	return nil
+}
+
 // InjectAccountSystemPrompt operates on the final outbound protocol and model.
 // Only reserved fragments in instruction fields are removed; conversation and
 // tool content are not searched. Responses instructions avoid growing input history.
@@ -102,16 +134,10 @@ func InjectAccountSystemPrompt(account *Account, protocol, model string, body []
 	if err != nil {
 		return body, err
 	}
-	var rule *AccountPromptInjectionRule
-	if cfg.Enabled {
-		if specific, exists := cfg.Models[model]; exists {
-			if specific.Enabled {
-				rule = &specific
-			}
-		} else if cfg.Default != nil && cfg.Default.Enabled {
-			rule = cfg.Default
-		}
+	if err := parseAccountPromptInjectionMode(cfg.Mode); err != nil {
+		return body, err
 	}
+	rule := selectAccountPromptRule(cfg, model)
 	if protocol != "chat" && protocol != "responses" {
 		if rule == nil {
 			return body, nil

@@ -9,12 +9,12 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import messages from '@/i18n/locales/en/promptInjection'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { getAll as getGroups } from '@/api/admin/groups'
-import { getPromptInjection, getPromptInjectionModels, savePromptInjection, disablePromptInjection, type PromptInjectionConfig } from '@/api/admin/promptInjection'
+import { getPromptInjection, getPromptInjectionModels, savePromptInjection, disablePromptInjection, getPromptPojiaTemplate, savePromptPojiaTemplate, type PromptInjectionConfig } from '@/api/admin/promptInjection'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api/admin/accounts', () => ({ list: vi.fn(), default: {} }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn(), default: {} }))
-vi.mock('@/api/admin/promptInjection', () => ({ getPromptInjection: vi.fn(), getPromptInjectionModels: vi.fn(), savePromptInjection: vi.fn(), disablePromptInjection: vi.fn() }))
+vi.mock('@/api/admin/promptInjection', () => ({ getPromptInjection: vi.fn(), getPromptInjectionModels: vi.fn(), savePromptInjection: vi.fn(), disablePromptInjection: vi.fn(), getPromptPojiaTemplate: vi.fn(), savePromptPojiaTemplate: vi.fn() }))
 
 const mounted: ReturnType<typeof mount>[] = []
 const stored = new Map<number, PromptInjectionConfig>()
@@ -109,6 +109,8 @@ beforeEach(() => {
     revisions.set(id, (revisions.get(id) ?? 0) + 1)
     return serverSnapshot(id)
   })
+  vi.mocked(getPromptPojiaTemplate).mockResolvedValue({ system: '', tail: '', anchor: '' })
+  vi.mocked(savePromptPojiaTemplate).mockImplementation(async value => clone(value))
 })
 
 afterEach(() => {
@@ -168,7 +170,7 @@ describe('independent account prompt configurations', () => {
     expect(page.findAll('[data-testid="rule-preview"] li').map(item => item.text())).toEqual([messages.original, 'Shared account prompt'])
     await save(page)
     expect(savePromptInjection).toHaveBeenLastCalledWith([1], {
-      enabled: true, default: { enabled: true, position: 'append', prompt: 'Shared account prompt' }, models: {}
+      enabled: true, mode: 'normal', default: { enabled: true, position: 'append', prompt: 'Shared account prompt' }, models: {}
     }, 0)
     await page.get('[data-testid="model-picker"]').setValue(['upstream-1', 'upstream-shared'])
     expect(page.get('[data-testid="model-scope"]').text()).toContain('Other models receive no injection')
@@ -201,7 +203,7 @@ describe('independent account prompt configurations', () => {
     await page.get('[data-testid="legacy-confirm"]').setValue(true)
     await save(page)
     expect(savePromptInjection).toHaveBeenCalledWith([3], {
-      enabled: true, models: { 'upstream-3': { enabled: true, position: 'append', prompt: 'Original model instructions' } }
+      enabled: true, mode: 'normal', models: { 'upstream-3': { enabled: true, position: 'append', prompt: 'Original model instructions' } }
     }, 0)
     expect(page.find('[data-testid="legacy-config"]').exists()).toBe(false)
   })
@@ -575,7 +577,7 @@ describe('JSON files remain account-local data', () => {
     expect(page.get('[data-testid="save-notice"]').text()).toBe(messages.importedDraft)
     expect(savePromptInjection).not.toHaveBeenCalled()
     await save(page)
-    expect(savePromptInjection).toHaveBeenCalledWith([1], { enabled: true, models: { 'upstream-1': { enabled: true, position: 'append', prompt: 'Imported instructions' } } }, 0)
+    expect(savePromptInjection).toHaveBeenCalledWith([1], { enabled: true, mode: 'normal', models: { 'upstream-1': { enabled: true, position: 'append', prompt: 'Imported instructions' } } }, 0)
     expect(stored.get(2)?.default?.prompt).toBe('Second account instructions')
   })
 

@@ -5,10 +5,11 @@ export interface AccountPromptDraft {
   position: 'prepend' | 'append'
   prompt: string
   models: string[]
+  mode: 'normal' | 'pojia'
 }
 
 function emptyDraft(): AccountPromptDraft {
-  return { enabled: false, position: 'prepend', prompt: '', models: [] }
+  return { enabled: false, position: 'prepend', prompt: '', models: [], mode: 'normal' }
 }
 
 function draftFromRule(config: PromptInjectionConfig, rule: PromptInjectionRule, models: string[]): AccountPromptDraft {
@@ -16,7 +17,8 @@ function draftFromRule(config: PromptInjectionConfig, rule: PromptInjectionRule,
     enabled: config.enabled && rule.enabled,
     position: rule.position === 'append' ? 'append' : 'prepend',
     prompt: rule.prompt,
-    models
+    models,
+    mode: config.mode === 'pojia' ? 'pojia' : 'normal'
   }
 }
 
@@ -46,18 +48,21 @@ export function decodeAccountPromptConfig(config: PromptInjectionConfig): {
 export function encodeAccountPromptConfig(draft: AccountPromptDraft): PromptInjectionConfig {
   const rule = (): PromptInjectionRule => ({ enabled: true, position: draft.position, prompt: draft.prompt })
   if (draft.models.length === 0) {
-    return { enabled: draft.enabled, default: rule(), models: {} }
+    return { enabled: draft.enabled, mode: draft.mode, default: rule(), models: {} }
   }
   // fromEntries creates own properties even for model IDs such as "__proto__".
   return {
     enabled: draft.enabled,
+    mode: draft.mode,
     models: Object.fromEntries(draft.models.map(model => [model, rule()]))
   }
 }
 
 const maxConfigBytes = 1 << 20
 const encoder = new TextEncoder()
-const draftFields = ['enabled', 'position', 'prompt', 'models']
+const draftFields = ['enabled', 'position', 'prompt', 'models', 'mode']
+// Imported and exported files stay account-local and carry no poemia state.
+const fileFields = ['enabled', 'position', 'prompt', 'models']
 
 function invalidConfig(): never {
   throw new Error('Invalid prompt injection configuration')
@@ -74,8 +79,10 @@ export function validateAccountPromptDraft(draft: AccountPromptDraft): void {
     || typeof draft.enabled !== 'boolean'
     || (draft.position !== 'prepend' && draft.position !== 'append')
     || typeof draft.prompt !== 'string'
-    || !Array.isArray(draft.models)) invalidConfig()
-  if ((draft.enabled && draft.prompt.trim() === '')
+    || !Array.isArray(draft.models)
+    || (draft.mode !== 'normal' && draft.mode !== 'pojia')) invalidConfig()
+  // The poemia track injects the master template, so its prompt field is unused.
+  if ((draft.mode !== 'pojia' && draft.enabled && draft.prompt.trim() === '')
     || encoder.encode(draft.prompt).length > 65536
     || /<\/?sub2api-system-prompt(?:\s|>)/i.test(draft.prompt)
     || draft.models.length > 256) invalidConfig()
@@ -93,15 +100,16 @@ export function validateAccountPromptDraft(draft: AccountPromptDraft): void {
 export function parsePromptInjectionFile(text: string): AccountPromptDraft {
   if (encoder.encode(text).length > maxConfigBytes) invalidConfig()
   const parsed: unknown = JSON.parse(text)
-  if (!hasExactFields(parsed, ['version', ...draftFields]) || parsed.version !== 1) invalidConfig()
+  if (!hasExactFields(parsed, ['version', ...fileFields]) || parsed.version !== 1) invalidConfig()
   const draft = {
     enabled: parsed.enabled,
     position: parsed.position,
     prompt: parsed.prompt,
-    models: parsed.models
+    models: parsed.models,
+    mode: 'normal'
   } as AccountPromptDraft
   validateAccountPromptDraft(draft)
-  return { enabled: draft.enabled, position: draft.position, prompt: draft.prompt, models: [...draft.models] }
+  return { enabled: draft.enabled, position: draft.position, prompt: draft.prompt, models: [...draft.models], mode: 'normal' }
 }
 
 export function serializePromptInjectionFile(draft: AccountPromptDraft): string {

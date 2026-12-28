@@ -45,9 +45,13 @@
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0"><h2 class="break-words font-semibold" data-testid="active-account">{{ accountName(activeId) }}</h2><p class="mt-1 text-xs text-gray-500">{{ t('promptInjection.accountIsolation') }}</p></div>
               <div v-if="editor && !configLoading" class="flex flex-wrap gap-2">
+                <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="one-click-pojia" @click="applyPojia">{{ t('promptInjection.oneClickPojia') }}</button>
+                <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="edit-pojia-template" @click="openPojiaTemplate">{{ t('promptInjection.editPojiaTemplate') }}</button>
+                <template v-if="!poemiaActive">
                 <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="import-json" @click="fileInput?.click()">{{ t('promptInjection.importJson') }}</button>
                 <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || !!editor.legacy" data-testid="export-json" @click="exportJson">{{ t('promptInjection.exportJson') }}</button>
                 <input ref="fileInput" type="file" accept=".json,application/json" class="hidden" :aria-label="t('promptInjection.importJson')" data-testid="json-file" @change="importJson" />
+                </template>
               </div>
             </div>
             <p v-if="configLoading" role="status" class="py-8 text-sm text-gray-500">{{ t('promptInjection.loading') }}</p>
@@ -76,12 +80,16 @@
                 <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{{ pendingImport.prompt }}</pre>
                 <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" data-testid="apply-import" @click="applyImport">{{ t('promptInjection.applyImport') }}</button><button type="button" class="btn btn-secondary" data-testid="cancel-import" @click="pendingImport = null">{{ t('promptInjection.cancel') }}</button></div>
               </section>
+              <div class="mb-3 flex flex-wrap items-center gap-2" role="group" :aria-label="t('promptInjection.modeLabel')" data-testid="mode-switch">
+                <button type="button" class="btn px-3 py-1.5 text-sm" :class="!poemiaActive ? 'btn-primary' : 'btn-secondary'" :disabled="saving || importing" data-testid="mode-normal" @click="setMode('normal')">{{ t('promptInjection.modeNormal') }}</button>
+                <button type="button" class="btn px-3 py-1.5 text-sm" :class="poemiaActive ? 'btn-primary' : 'btn-secondary'" :disabled="saving || importing" data-testid="mode-pojia" @click="setMode('pojia')">{{ t('promptInjection.modePojia') }}</button>
+              </div>
               <form class="space-y-4" data-testid="config-form" @submit.prevent="save">
                 <h3 v-if="editor.legacy" class="text-sm font-semibold">{{ t('promptInjection.newDraft') }}</h3>
                 <fieldset :disabled="saving || importing" class="min-w-0 space-y-4">
                   <div class="flex flex-wrap items-center justify-between gap-4">
                     <label class="flex items-center gap-3 text-sm font-medium"><Toggle :model-value="editor.serverConfig.enabled || editor.draft.enabled" :disabled="saving || importing" :aria-label="t('promptInjection.enabled')" data-testid="config-enabled" @update:model-value="changeEnabled" />{{ t('promptInjection.enabled') }}</label>
-                    <label class="flex items-center gap-2 text-sm">{{ t('promptInjection.position') }}<select v-model="editor.draft.position" class="input w-auto" data-testid="rule-position" @change="clearDraftNotice"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
+                    <label v-if="!poemiaActive" class="flex items-center gap-2 text-sm">{{ t('promptInjection.position') }}<select v-model="editor.draft.position" class="input w-auto" data-testid="rule-position" @change="clearDraftNotice"><option value="prepend">{{ t('promptInjection.prepend') }}</option><option value="append">{{ t('promptInjection.append') }}</option></select></label>
                   </div>
                   <p class="text-xs text-gray-500">{{ t('promptInjection.switchHint') }}</p>
                   <div>
@@ -91,9 +99,23 @@
                     <details class="mt-1 text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.modelHelp') }}</summary><p class="mt-1 leading-5">{{ t('promptInjection.modelHint') }}</p><p v-if="modelSource" class="mt-1">{{ t('promptInjection.discovery') }}: {{ modelSource }}</p><p v-for="model in selectedModelAliases" :key="model.id" class="mt-1 break-words">{{ model.id }} — {{ t('promptInjection.aliases', { aliases: model.aliases.join(', ') }) }}</p></details>
                     <ul v-if="modelWarnings.length" role="status" class="mt-2 space-y-1 text-xs text-amber-700 dark:text-amber-400" data-testid="model-warnings"><li v-for="warning in modelWarnings" :key="warning">{{ warning }}</li></ul>
                   </div>
-                  <label class="block text-sm font-medium" for="injection-prompt">{{ t('promptInjection.prompt') }}</label>
-                  <textarea id="injection-prompt" v-model="editor.draft.prompt" class="input min-h-48 w-full font-mono text-sm" rows="9" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" @input="clearDraftNotice" />
-                  <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.previewAndScope') }}</summary><p class="mt-2 leading-5">{{ t('promptInjection.scopeHint') }}</p><ol class="mt-2 list-inside list-decimal space-y-1" data-testid="rule-preview"><li v-for="(text, index) in preview" :key="index" class="whitespace-pre-wrap break-words">{{ text }}</li></ol></details>
+                  <template v-if="!poemiaActive">
+                    <label class="block text-sm font-medium" for="injection-prompt">{{ t('promptInjection.prompt') }}</label>
+                    <textarea id="injection-prompt" v-model="editor.draft.prompt" class="input min-h-48 w-full font-mono text-sm" rows="9" :placeholder="t('promptInjection.promptPlaceholder')" data-testid="rule-prompt" @input="clearDraftNotice" />
+                    <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1">{{ t('promptInjection.previewAndScope') }}</summary><p class="mt-2 leading-5">{{ t('promptInjection.scopeHint') }}</p><ol class="mt-2 list-inside list-decimal space-y-1" data-testid="rule-preview"><li v-for="(text, index) in preview" :key="index" class="whitespace-pre-wrap break-words">{{ text }}</li></ol></details>
+                  </template>
+                  <section v-else class="rounded-lg border border-gray-200 p-3 text-sm dark:border-dark-700" data-testid="poemia-status">
+                    <h3 class="font-semibold">{{ t('promptInjection.poemiaStatusTitle') }}</h3>
+                    <p class="mt-1 leading-6 text-xs text-gray-500">{{ t('promptInjection.poemiaFollows') }}</p>
+                    <p v-if="poemiaStamp" class="mt-1 break-all font-mono text-xs" data-testid="poemia-stamp">{{ t('promptInjection.poemiaVersion') }}: {{ poemiaStamp }}</p>
+                    <p v-else class="mt-1 text-xs text-amber-700 dark:text-amber-400" data-testid="poemia-stamp-empty">{{ t('promptInjection.poemiaTemplateMissing') }}</p>
+                    <ul class="mt-2 space-y-1 text-xs text-gray-500" data-testid="poemia-layers">
+                      <li>{{ t('promptInjection.poemiaLayerSystem') }} · {{ poemiaBytes(poemiaTemplate?.system) }}</li>
+                      <li>{{ t('promptInjection.poemiaLayerTail') }} · {{ poemiaBytes(poemiaTemplate?.tail) }}</li>
+                      <li>{{ t('promptInjection.poemiaLayerAnchor') }} · {{ poemiaBytes(poemiaTemplate?.anchor) }}</li>
+                    </ul>
+                    <p v-if="poemiaWarning" role="alert" class="mt-2 text-amber-700 dark:text-amber-400" data-testid="poemia-warning">{{ poemiaWarning }}</p>
+                  </section>
                   <label v-if="editor.legacy" class="flex items-start gap-2 text-sm" data-testid="legacy-confirm-label"><input v-model="editor.legacyConfirmed" type="checkbox" class="mt-1" data-testid="legacy-confirm" /><span>{{ t('promptInjection.legacyConfirm') }}</span></label>
                 </fieldset>
                 <div class="border-t border-gray-200 pt-3 dark:border-dark-700">
@@ -105,6 +127,7 @@
           </template>
         </div>
       </div>
+      <PromptPojiaTemplateModal :open="poemiaTemplateOpen" :template="poemiaTemplate ?? { system: '', tail: '', anchor: '' }" :saving="poemiaTemplateSaving" :error="poemiaTemplateError" @close="poemiaTemplateOpen = false" @save="savePojiaTemplate" />
     </div>
   </AppLayout>
 </template>
@@ -117,11 +140,12 @@ import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import PromptPojiaTemplateModal from '@/components/admin/PromptPojiaTemplateModal.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { getAll as getGroups } from '@/api/admin/groups'
-import { getPromptInjection, getPromptInjectionModels, savePromptInjection, disablePromptInjection, type PromptInjectionConfig, type PromptInjectionRule } from '@/api/admin/promptInjection'
+import { getPromptInjection, getPromptInjectionModels, savePromptInjection, disablePromptInjection, getPromptPojiaTemplate, savePromptPojiaTemplate, type PromptInjectionConfig, type PromptInjectionRule, type PromptPojiaTemplate } from '@/api/admin/promptInjection'
 import { decodeAccountPromptConfig, encodeAccountPromptConfig, parsePromptInjectionFile, serializePromptInjectionFile, validateAccountPromptDraft, type AccountPromptDraft } from '@/utils/promptInjectionConfig'
 import type { AccountListItem } from '@/types'
 
@@ -146,6 +170,7 @@ const accounts = ref<AccountListItem[]>([]), knownAccounts = ref(new Map<number,
 const groups = ref<Array<{ id: number; name: string }>>([]), groupsError = ref(false)
 const accountsLoading = ref(false), accountsError = ref(''), accountPage = ref(1), accountPages = ref(1), accountsTotal = ref(0)
 const configLoading = ref(false), configError = ref(''), saving = ref(false), importing = ref(false)
+const poemiaTemplate = ref<PromptPojiaTemplate | null>(null), poemiaTemplateOpen = ref(false), poemiaTemplateSaving = ref(false), poemiaTemplateError = ref(''), poemiaWarning = ref('')
 const fileInput = ref<HTMLInputElement>(), fileError = ref(''), pendingImport = ref<AccountPromptDraft | null>(null)
 const modelCatalog = ref<Array<{ id: string; aliases: string[] }>>([]), modelWarnings = ref<string[]>([]), modelSource = ref(''), modelsLoading = ref(false)
 let accountsRevision = 0, selectionRevision = 0, modelsRevision = 0, disposed = false
@@ -154,8 +179,74 @@ const accountName = (id: number) => `${knownAccounts.value.get(id)?.name || ''} 
 const fingerprint = (draft: AccountPromptDraft) => JSON.stringify({ ...draft, models: [...draft.models].sort() })
 const configFingerprint = (config: PromptInjectionConfig) => {
   const rule = (value: PromptInjectionRule) => [value.enabled, value.position, value.prompt]
-  return JSON.stringify([config.enabled, config.default ? rule(config.default) : null,
+  return JSON.stringify([config.enabled, config.mode ?? 'normal', config.default ? rule(config.default) : null,
     Object.entries(config.models ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([model, value]) => [model, rule(value)])])
+}
+const poemiaActive = computed(() => editor.value?.draft.mode === 'pojia')
+const poemiaStamp = computed(() => {
+  const line = (poemiaTemplate.value?.system ?? '').split('\n')[0].trim()
+  const match = /^<!-- POJIA-VER [A-Za-z0-9.\-]+ -->$/.exec(line)
+  return match ? line : null
+})
+function poemiaBytes(text: string | undefined) {
+  return t('promptInjection.poemiaBytes', { size: new TextEncoder().encode(text ?? '').length })
+}
+async function loadPojiaTemplate() {
+  if (poemiaTemplate.value) return
+  try {
+    const data = await getPromptPojiaTemplate()
+    if (!disposed) poemiaTemplate.value = data
+  } catch {
+    if (!disposed) poemiaTemplateError.value = t('promptInjection.loadFailed')
+  }
+}
+function setMode(mode: 'normal' | 'pojia') {
+  const state = editor.value
+  if (!state || saving.value || importing.value || state.draft.mode === mode) return
+  state.draft.mode = mode
+  poemiaWarning.value = ''
+  clearDraftNotice()
+  if (mode === 'pojia') void loadPojiaTemplate()
+}
+async function applyPojia() {
+  const state = editor.value, id = activeId.value
+  if (!state || !id || saving.value || importing.value) return
+  await loadPojiaTemplate()
+  if (disposed) return
+  if (state.draft.mode === 'pojia') {
+    state.notice = t('promptInjection.alreadyPojiaMode')
+    return
+  }
+  const template = poemiaTemplate.value
+  if (!template || (!template.system.trim() && !template.tail.trim() && !template.anchor.trim())) {
+    poemiaWarning.value = t('promptInjection.poemiaEmptyTemplate')
+    state.draft.mode = 'pojia'
+    return
+  }
+  state.draft.mode = 'pojia'
+  poemiaWarning.value = ''
+  state.notice = t('promptInjection.oneClickPojiaDraft', { account: accountName(id) })
+}
+function openPojiaTemplate() {
+  poemiaTemplateError.value = ''
+  poemiaTemplateOpen.value = true
+  void loadPojiaTemplate()
+}
+async function savePojiaTemplate(template: PromptPojiaTemplate) {
+  poemiaTemplateSaving.value = true
+  poemiaTemplateError.value = ''
+  try {
+    const saved = await savePromptPojiaTemplate(template)
+    if (disposed) return
+    poemiaTemplate.value = saved
+    poemiaTemplateOpen.value = false
+    const state = editor.value
+    if (state) state.notice = t('promptInjection.poemiaSaved')
+  } catch {
+    if (!disposed) poemiaTemplateError.value = t('promptInjection.poemiaSaveFailed')
+  } finally {
+    if (!disposed) poemiaTemplateSaving.value = false
+  }
 }
 const copyConfig = (config: PromptInjectionConfig): PromptInjectionConfig => JSON.parse(JSON.stringify(config))
 const validRevision = (revision: unknown): revision is number => typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER
@@ -274,7 +365,7 @@ async function loadModels(id: number) {
 function useLegacyRule(model: string, rule: PromptInjectionRule) {
   const state = editor.value
   if (!state?.legacy || saving.value) return
-  state.draft = { enabled: state.legacy.enabled && rule.enabled, position: rule.position === 'append' ? 'append' : 'prepend', prompt: rule.prompt, models: model ? [model] : [] }
+  state.draft = { enabled: state.legacy.enabled && rule.enabled, position: rule.position === 'append' ? 'append' : 'prepend', prompt: rule.prompt, models: model ? [model] : [], mode: state.draft.mode }
   state.legacyConfirmed = false; state.error = ''; state.notice = ''
 }
 async function importJson(event: Event) {

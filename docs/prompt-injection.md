@@ -55,6 +55,16 @@ Responses 转换为 Chat 前，先按原始 system/developer 角色清理旧管�
 
 网关只能检查当前可见的请求。previous_response_id 引用的上游隐藏历史、密文或压缩内容中的旧指令无法追溯删除；本功能不承诺模型永久记忆、必然服从指令或上游缓存必然命中。提示词本身仍可能计入上游输入用量。
 
+## 破甲注入轨道
+
+「一键配置」与「修改破甲模板」位于页面右上角按钮区。主模板为全站一份的三段语料（系统层 / 尾层 TAIL / 锚点 ANCHOR），存于设置键 `prompt_pojia_template`，每段上限 64 KiB、合计 192 KiB、禁止包含保留标记；编辑器为纯文本框，不做分节结构校验。
+
+账号配置的模式字段（缺省即普通模式）决定使用哪条轨道，一个账号同一时间只有一条生效；切换模式不丢失任何一边的已存配置。破甲模式下注入位置下拉框与导入 / 导出 JSON 按钮隐藏，启用开关与「应用模型」范围与普通轨道共用。
+
+破甲落点固定：系统层块前置在终端用户 system/developer/instructions 内容最前并保留用户指令；尾层与锚点块固定在系统指令末尾 / 末行；每块首行携带版本戳（系统层首行由模板作者维护，尾层与锚点复述同一戳）。协议范围与普通轨道相同：正式 Chat Completions / Responses 及其转换与 WebSocket；原生 Claude、原生 Gemini 完全穿透不注入，上游走 OpenAI 协议的账号正常注入。
+
+主模板保存后所有破甲账号在下一次请求实时跟随：对话中途更新模板时，旧管理片段被清理、新片段只注入一份；空模板只清理不注入；模式切回普通轨道时破甲片段同样被清理。关闭开关的立即生效、修订号 CAS 与原子关闭行为与普通轨道一致。破甲状态不进入 JSON 导入导出文件。
+
 ## 存储与验证
 
 配置存储在账号 extra.system_prompt_injection 中，沿用现有账号更新与调度快照发布，不新增数据库表或迁移。管理接口沿用管理员认证、审计与限流；观察员和受限管理 Key 不自动获得新接口权限。
@@ -66,7 +76,7 @@ Responses 转换为 Chat 前，先按原始 system/developer 角色清理旧管�
 主要回归检查在 backend 目录执行：
 
 ```sh
-go test -tags=unit ./internal/service -run 'Test(ValidateAccountPromptInjection|InjectAccountSystemPrompt|AccountPromptInjection|GatewayPromptInjection|PromptInjection)' -count=1
+go test -tags=unit ./internal/service -run 'Test(ValidateAccountPromptInjection|InjectAccountSystemPrompt|InjectAccountPojiaSystemPrompt|AccountPromptInjection|AccountPojiaTemplate|GatewayPromptInjection|PromptInjection)' -count=1
 go test -tags=unit ./internal/handler/admin ./internal/repository ./internal/server/routes ./internal/server -run 'Test(AccountPromptInjection|SchedulerMetadataRetainsAccountPromptInjection|AdminRoutePolicy)' -count=1
 ```
 

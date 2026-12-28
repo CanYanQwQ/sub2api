@@ -92,7 +92,7 @@ func (s *OpenAIGatewayService) injectGatewayAccountPrompt(ctx context.Context, c
 		}
 		account = &copy
 	}
-	out, err := InjectAccountSystemPrompt(account, protocol, model, body)
+	out, err := s.injectAccountSystemPromptTracked(ctx, account, protocol, model, body)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +114,27 @@ func (s *OpenAIGatewayService) injectGatewayAccountPrompt(ctx context.Context, c
 		}
 	}
 	return out, nil
+}
+
+// injectAccountSystemPromptTracked dispatches the saved account policy: the
+// normal prepend/append track, or the standalone po-jia track whose layers are
+// read live from the site-wide master template.
+func (s *OpenAIGatewayService) injectAccountSystemPromptTracked(ctx context.Context, account *Account, protocol, model string, body []byte) ([]byte, error) {
+	cfg, err := ParseAccountPromptInjectionConfig(account)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Mode != AccountPojiaMode || selectAccountPromptRule(cfg, model) == nil {
+		return InjectAccountSystemPrompt(account, protocol, model, body)
+	}
+	if s == nil || s.settingService == nil {
+		return nil, fmt.Errorf("po-jia template service is unavailable")
+	}
+	template, err := s.settingService.GetPromptPojiaTemplate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return InjectAccountPojiaSystemPrompt(account, protocol, model, body, template)
 }
 
 // HTTP builders finish their provider adaptations before this hook, so the
