@@ -31,7 +31,8 @@ func (s *promptPojiaSettingRepoStub) GetValue(_ context.Context, key string) (st
 	if value, ok := s.values[key]; ok {
 		return value, nil
 	}
-	return "", nil
+	// The production repository reports a missing key as not-found.
+	return "", service.ErrSettingNotFound
 }
 
 func (s *promptPojiaSettingRepoStub) Set(_ context.Context, key, value string) error {

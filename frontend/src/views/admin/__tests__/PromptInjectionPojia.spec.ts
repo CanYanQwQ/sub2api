@@ -106,23 +106,21 @@ describe('poemia injection mode', () => {
     expect(page.find('[data-testid="import-json"]').exists()).toBe(true)
   })
 
-  it('warns when one-click configuration meets an empty master template', async () => {
+  it('shows the empty-template hint when switching to the poemia mode', async () => {
     const page = await render()
     await selectAccount(page, 1)
-    await page.get('[data-testid="one-click-pojia"]').trigger('click')
+    await page.get('[data-testid="mode-pojia"]').trigger('click')
     await flushPromises()
-    expect(page.find('[data-testid="poemia-warning"]').exists()).toBe(true)
     expect(page.find('[data-testid="poemia-status"]').exists()).toBe(true)
+    expect(page.find('[data-testid="poemia-stamp-empty"]').exists()).toBe(true)
   })
 
-  it('sets the poemia draft and shows the stamp when the template exists', async () => {
+  it('switches to the poemia draft and shows the stamp when the template exists', async () => {
     vi.mocked(getPromptPojiaTemplate).mockResolvedValue(clone(stampedTemplate))
     const page = await render()
     await selectAccount(page, 1)
-    await page.get('[data-testid="one-click-pojia"]').trigger('click')
+    await page.get('[data-testid="mode-pojia"]').trigger('click')
     await flushPromises()
-    expect(page.find('[data-testid="poemia-warning"]').exists()).toBe(false)
-    expect(page.get('[data-testid="save-notice"]').text()).toContain('Poemia track selected')
     expect(page.get('[data-testid="poemia-stamp"]').text()).toContain('relay-1.0')
   })
 
@@ -130,7 +128,7 @@ describe('poemia injection mode', () => {
     vi.mocked(getPromptPojiaTemplate).mockResolvedValue(clone(stampedTemplate))
     const page = await render()
     await selectAccount(page, 1)
-    await page.get('[data-testid="one-click-pojia"]').trigger('click')
+    await page.get('[data-testid="mode-pojia"]').trigger('click')
     await flushPromises()
     await page.get('[data-testid="config-form"]').trigger('submit')
     await flushPromises()

@@ -45,7 +45,6 @@
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0"><h2 class="break-words font-semibold" data-testid="active-account">{{ accountName(activeId) }}</h2><p class="mt-1 text-xs text-gray-500">{{ t('promptInjection.accountIsolation') }}</p></div>
               <div v-if="editor && !configLoading" class="flex flex-wrap gap-2">
-                <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="one-click-pojia" @click="applyPojia">{{ t('promptInjection.oneClickPojia') }}</button>
                 <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="edit-pojia-template" @click="openPojiaTemplate">{{ t('promptInjection.editPojiaTemplate') }}</button>
                 <template v-if="!poemiaActive">
                 <button type="button" class="btn btn-secondary px-3 py-2 text-sm" :disabled="saving || importing" data-testid="import-json" @click="fileInput?.click()">{{ t('promptInjection.importJson') }}</button>
@@ -114,7 +113,6 @@
                       <li>{{ t('promptInjection.poemiaLayerTail') }} · {{ poemiaBytes(poemiaTemplate?.tail) }}</li>
                       <li>{{ t('promptInjection.poemiaLayerAnchor') }} · {{ poemiaBytes(poemiaTemplate?.anchor) }}</li>
                     </ul>
-                    <p v-if="poemiaWarning" role="alert" class="mt-2 text-amber-700 dark:text-amber-400" data-testid="poemia-warning">{{ poemiaWarning }}</p>
                   </section>
                   <label v-if="editor.legacy" class="flex items-start gap-2 text-sm" data-testid="legacy-confirm-label"><input v-model="editor.legacyConfirmed" type="checkbox" class="mt-1" data-testid="legacy-confirm" /><span>{{ t('promptInjection.legacyConfirm') }}</span></label>
                 </fieldset>
@@ -170,7 +168,7 @@ const accounts = ref<AccountListItem[]>([]), knownAccounts = ref(new Map<number,
 const groups = ref<Array<{ id: number; name: string }>>([]), groupsError = ref(false)
 const accountsLoading = ref(false), accountsError = ref(''), accountPage = ref(1), accountPages = ref(1), accountsTotal = ref(0)
 const configLoading = ref(false), configError = ref(''), saving = ref(false), importing = ref(false)
-const poemiaTemplate = ref<PromptPojiaTemplate | null>(null), poemiaTemplateOpen = ref(false), poemiaTemplateSaving = ref(false), poemiaTemplateError = ref(''), poemiaWarning = ref('')
+const poemiaTemplate = ref<PromptPojiaTemplate | null>(null), poemiaTemplateOpen = ref(false), poemiaTemplateSaving = ref(false), poemiaTemplateError = ref('')
 const fileInput = ref<HTMLInputElement>(), fileError = ref(''), pendingImport = ref<AccountPromptDraft | null>(null)
 const modelCatalog = ref<Array<{ id: string; aliases: string[] }>>([]), modelWarnings = ref<string[]>([]), modelSource = ref(''), modelsLoading = ref(false)
 let accountsRevision = 0, selectionRevision = 0, modelsRevision = 0, disposed = false
@@ -204,28 +202,8 @@ function setMode(mode: 'normal' | 'pojia') {
   const state = editor.value
   if (!state || saving.value || importing.value || state.draft.mode === mode) return
   state.draft.mode = mode
-  poemiaWarning.value = ''
   clearDraftNotice()
   if (mode === 'pojia') void loadPojiaTemplate()
-}
-async function applyPojia() {
-  const state = editor.value, id = activeId.value
-  if (!state || !id || saving.value || importing.value) return
-  await loadPojiaTemplate()
-  if (disposed) return
-  if (state.draft.mode === 'pojia') {
-    state.notice = t('promptInjection.alreadyPojiaMode')
-    return
-  }
-  const template = poemiaTemplate.value
-  if (!template || (!template.system.trim() && !template.tail.trim() && !template.anchor.trim())) {
-    poemiaWarning.value = t('promptInjection.poemiaEmptyTemplate')
-    state.draft.mode = 'pojia'
-    return
-  }
-  state.draft.mode = 'pojia'
-  poemiaWarning.value = ''
-  state.notice = t('promptInjection.oneClickPojiaDraft', { account: accountName(id) })
 }
 function openPojiaTemplate() {
   poemiaTemplateError.value = ''

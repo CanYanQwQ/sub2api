@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 // GetPromptPojiaTemplate reads the site-wide po-jia master template. A missing
@@ -15,6 +16,10 @@ func (s *SettingService) GetPromptPojiaTemplate(ctx context.Context) (AccountPoj
 	dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gatewayForwardingDBTimeout)
 	defer cancel()
 	raw, err := s.settingRepo.GetValue(dbCtx, SettingKeyPromptPojiaTemplate)
+	if errors.Is(err, ErrSettingNotFound) {
+		// A never-saved template is a valid empty corpus, not a failure.
+		return AccountPojiaTemplate{}, nil
+	}
 	if err != nil {
 		return AccountPojiaTemplate{}, err
 	}
