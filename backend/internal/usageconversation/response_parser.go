@@ -68,10 +68,7 @@ func (c *Collector) responseOutput(items []responseOutputMessage) {
 		if item.Type != "message" || item.Role != "assistant" {
 			continue
 		}
-		content := readContent(item.Content, false, true)
-		c.text(conversationSegment{output: index}, content.text, true)
-		c.entry.AnswerHasAttachments = c.entry.AnswerHasAttachments || content.attachments
-		c.entry.Truncated = c.entry.Truncated || content.truncated
+		c.replaceResponseMessage(index, item.Content)
 	}
 }
 
@@ -124,9 +121,13 @@ func (c *Collector) responses(body []byte, streamed bool) {
 	case "response.output_text.delta", "response.refusal.delta":
 		c.text(key, response.Delta, false)
 	case "response.output_text.done":
-		c.text(key, response.Text, true)
+		if response.Text != "" {
+			c.text(key, response.Text, true)
+		}
 	case "response.refusal.done":
-		c.text(key, response.Refusal, true)
+		if response.Refusal != "" {
+			c.text(key, response.Refusal, true)
+		}
 	case "response.content_part.added", "response.content_part.done":
 		// Text deltas and final message snapshots are authoritative. Ignoring
 		// generic content parts prevents unknown types from leaking here.
@@ -169,16 +170,20 @@ func (c *Collector) responses(body []byte, streamed bool) {
 }
 
 func (c *Collector) replaceResponseMessage(index int, raw json.RawMessage) {
+	content := readContent(raw, false, true)
+	c.entry.AnswerHasAttachments = c.entry.AnswerHasAttachments || content.attachments
+	c.entry.Truncated = c.entry.Truncated || content.truncated
+	// Compatibility providers may omit text already delivered in deltas.
+	if content.text == "" {
+		return
+	}
 	for key, text := range c.segments {
 		if key.output == index {
 			c.total -= len(text)
 			delete(c.segments, key)
 		}
 	}
-	content := readContent(raw, false, true)
 	c.text(conversationSegment{output: index}, content.text, true)
-	c.entry.AnswerHasAttachments = c.entry.AnswerHasAttachments || content.attachments
-	c.entry.Truncated = c.entry.Truncated || content.truncated
 }
 
 func (c *Collector) anthropic(body []byte, streamed bool) {

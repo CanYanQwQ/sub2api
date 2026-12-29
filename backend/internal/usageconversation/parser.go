@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -140,6 +141,19 @@ type conversationText struct {
 	truncated   bool
 }
 
+var clientTimeReminder = regexp.MustCompile(`^<system-reminder>\r?\n` +
+	`Time sampled while preparing turn [0-9]+, step [0-9]+: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})(\[[A-Za-z0-9_+./-]+\])?\r?\n` +
+	`Browser time zone for this request: unavailable\. Ask the user to clarify otherwise-unqualified dates and times\.\r?\n` +
+	`Elapsed since the preceding step context: unavailable\.\r?\n</system-reminder>$`)
+
+func filterClientTimeReminder(content conversationText) conversationText {
+	// shortcut: only this known standalone runtime format is recognized; extend with verified client fixtures.
+	if !content.attachments && !content.truncated && clientTimeReminder.MatchString(strings.TrimSpace(content.text)) {
+		return conversationText{}
+	}
+	return content
+}
+
 func limitConversationText(text string, limit int) (string, bool) {
 	if len(text) <= limit {
 		return text, false
@@ -265,7 +279,7 @@ func extractQuestion(protocol conversationProtocol, body []byte, websocket bool)
 		var plain string
 		if json.Unmarshal(request.Input, &plain) == nil {
 			empty.text, empty.truncated = limitConversationText(plain, maxTextBytes)
-			return empty, true
+			return filterClientTimeReminder(empty), true
 		}
 		if json.Unmarshal(request.Input, &messages) != nil {
 			return empty, true
@@ -276,7 +290,7 @@ func extractQuestion(protocol conversationProtocol, body []byte, websocket bool)
 				hasRole = hasRole || message.Role != ""
 			}
 			if !hasRole {
-				return readContent(request.Input, false, false), true
+				return filterClientTimeReminder(readContent(request.Input, false, false)), true
 			}
 		}
 	default:
@@ -294,6 +308,7 @@ func extractQuestion(protocol conversationProtocol, body []byte, websocket bool)
 		} else {
 			content = readContent(message.Content, false, false)
 		}
+		content = filterClientTimeReminder(content)
 		// Tool replies can be wrapped in a user envelope by Claude/Gemini.
 		// Keep looking within this request for an actual visible user question.
 		// An attachment-only question is still the latest real question.

@@ -84,6 +84,17 @@ describe('administrator conversation dialog', () => {
     wrapper.unmount()
   })
 
+  it('shows empty text hints for completed automatic steps without inventing an answer', async () => {
+    api.getUsageConversation.mockResolvedValue({ ...record, question: '', answer: '' })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="conversation-question"]').text()).toBe('admin.usageConversation.noQuestion')
+    expect(wrapper.text()).toContain('admin.usageConversation.noAnswer')
+    expect(wrapper.text()).not.toContain('admin.usageConversation.partial')
+    expect(wrapper.find('[data-testid="conversation-answer"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('retries a failed request without showing a previous conversation', async () => {
     api.getUsageConversation.mockRejectedValueOnce(new Error('unavailable'))
     const wrapper = render()
