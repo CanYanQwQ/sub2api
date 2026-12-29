@@ -31,6 +31,13 @@ func promptInjectionObject(t *testing.T, body []byte) map[string]any {
 	return root
 }
 
+func promptInjectionValue[T any](t *testing.T, value any) T {
+	t.Helper()
+	typed, ok := value.(T)
+	require.True(t, ok, "unexpected prompt payload value type")
+	return typed
+}
+
 func TestValidateAccountPromptInjectionExtra(t *testing.T) {
 	valid := AccountPromptInjectionConfig{Enabled: true, Default: &AccountPromptInjectionRule{Enabled: true, Position: "prepend", Prompt: "policy"}}
 	for _, value := range []any{valid, &valid, map[string]any{"enabled": true, "models": map[string]any{"model-a": map[string]any{"enabled": false}}}} {
@@ -223,18 +230,18 @@ func TestInjectAccountSystemPromptChatPreservesInstructionBlocksAndConversation(
 			second, err := InjectAccountSystemPrompt(account, "chat", "upstream", first)
 			require.NoError(t, err)
 			require.Equal(t, string(first), string(second))
-			got := promptInjectionObject(t, first)["messages"].([]any)
+			got := promptInjectionValue[[]any](t, promptInjectionObject(t, first)["messages"])
 			require.Len(t, got, len(messages))
 			for i := 2; i < len(messages); i++ {
 				require.Equal(t, messages[i], got[i])
 			}
 			if position == "prepend" {
-				blocks := got[0].(map[string]any)["content"].([]any)
-				require.Equal(t, messages[0].(map[string]any)["content"].([]any), blocks[1:])
-				require.Equal(t, "original", got[0].(map[string]any)["name"])
+				blocks := promptInjectionValue[[]any](t, promptInjectionValue[map[string]any](t, got[0])["content"])
+				require.Equal(t, promptInjectionValue[map[string]any](t, messages[0])["content"], blocks[1:])
+				require.Equal(t, "original", promptInjectionValue[map[string]any](t, got[0])["name"])
 			} else {
 				require.Equal(t, messages[0], got[0])
-				require.True(t, strings.HasPrefix(got[1].(map[string]any)["content"].(string), "developer rules"))
+				require.True(t, strings.HasPrefix(promptInjectionValue[string](t, promptInjectionValue[map[string]any](t, got[1])["content"]), "developer rules"))
 			}
 			cleared, err := InjectAccountSystemPrompt(nil, "chat", "upstream", first)
 			require.NoError(t, err)
@@ -248,13 +255,13 @@ func TestInjectAccountSystemPromptMissingInstructionsAndManagedBlocks(t *testing
 	for _, body := range []string{`{"messages":[{"role":"user","content":"hello"}]}`, `{"messages":[]}`, `{}`} {
 		next, err := InjectAccountSystemPrompt(account, "chat", "upstream", []byte(body))
 		require.NoError(t, err)
-		messages := promptInjectionObject(t, next)["messages"].([]any)
-		require.Equal(t, "system", messages[0].(map[string]any)["role"])
+		messages := promptInjectionValue[[]any](t, promptInjectionObject(t, next)["messages"])
+		require.Equal(t, "system", promptInjectionValue[map[string]any](t, messages[0])["role"])
 		cleared, err := InjectAccountSystemPrompt(nil, "chat", "upstream", next)
 		require.NoError(t, err)
 		require.NotContains(t, string(cleared), accountPromptInjectionBegin)
-		for _, message := range promptInjectionObject(t, cleared)["messages"].([]any) {
-			require.NotEqual(t, "system", message.(map[string]any)["role"])
+		for _, message := range promptInjectionValue[[]any](t, promptInjectionObject(t, cleared)["messages"]) {
+			require.NotEqual(t, "system", promptInjectionValue[map[string]any](t, message)["role"])
 		}
 	}
 	for _, body := range []string{`{"input":"hello"}`, `{"instructions":null,"input":[]}`} {
@@ -266,10 +273,11 @@ func TestInjectAccountSystemPromptMissingInstructionsAndManagedBlocks(t *testing
 	body := promptInjectionJSON(t, map[string]any{"messages": []any{map[string]any{"role": "system", "content": []any{map[string]any{"type": "text", "text": old, "cache_control": map[string]any{"type": "ephemeral"}}, map[string]any{"type": "text", "text": "keep"}}}}})
 	next, err := InjectAccountSystemPrompt(nil, "chat", "upstream", body)
 	require.NoError(t, err)
-	blocks := promptInjectionObject(t, next)["messages"].([]any)[0].(map[string]any)["content"].([]any)
-	require.Equal(t, "", blocks[0].(map[string]any)["text"])
-	require.Equal(t, map[string]any{"type": "ephemeral"}, blocks[0].(map[string]any)["cache_control"])
-	require.Equal(t, "keep", blocks[1].(map[string]any)["text"])
+	messages := promptInjectionValue[[]any](t, promptInjectionObject(t, next)["messages"])
+	blocks := promptInjectionValue[[]any](t, promptInjectionValue[map[string]any](t, messages[0])["content"])
+	require.Equal(t, "", promptInjectionValue[map[string]any](t, blocks[0])["text"])
+	require.Equal(t, map[string]any{"type": "ephemeral"}, promptInjectionValue[map[string]any](t, blocks[0])["cache_control"])
+	require.Equal(t, "keep", promptInjectionValue[map[string]any](t, blocks[1])["text"])
 }
 
 func TestInjectAccountSystemPromptResponsesCleansConvertedInstructionHistory(t *testing.T) {
@@ -284,13 +292,14 @@ func TestInjectAccountSystemPromptResponsesCleansConvertedInstructionHistory(t *
 	next, err := InjectAccountSystemPrompt(promptInjectionAccount("prepend", "new policy"), "responses", "upstream", body)
 	require.NoError(t, err)
 	root := promptInjectionObject(t, next)
-	got := root["input"].([]any)
-	first := got[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+	got := promptInjectionValue[[]any](t, root["input"])
+	blocks := promptInjectionValue[[]any](t, promptInjectionValue[map[string]any](t, got[0])["content"])
+	first := promptInjectionValue[map[string]any](t, blocks[0])
 	require.Equal(t, "original", first["text"])
 	require.Equal(t, map[string]any{"type": "ephemeral"}, first["cache_control"])
-	require.Equal(t, "other rules", got[1].(map[string]any)["content"])
+	require.Equal(t, "other rules", promptInjectionValue[map[string]any](t, got[1])["content"])
 	require.Equal(t, input[2:], got[2:])
-	require.Equal(t, 1, strings.Count(root["instructions"].(string), accountPromptInjectionBegin))
+	require.Equal(t, 1, strings.Count(promptInjectionValue[string](t, root["instructions"]), accountPromptInjectionBegin))
 	require.NotContains(t, root["instructions"], "old policy")
 	require.Contains(t, root["instructions"], "new policy")
 	cleared, err := InjectAccountSystemPrompt(nil, "responses", "upstream", next)
@@ -357,7 +366,8 @@ func TestInjectAccountSystemPromptUnmarkedExistingPromptIsNotDuplicatedOrOwned(t
 		if test.protocol == "responses" {
 			require.Contains(t, decoded["instructions"], accountPromptInjectionBegin)
 		} else {
-			require.Contains(t, decoded["messages"].([]any)[0].(map[string]any)["content"], accountPromptInjectionBegin)
+			messages := promptInjectionValue[[]any](t, decoded["messages"])
+			require.Contains(t, promptInjectionValue[map[string]any](t, messages[0])["content"], accountPromptInjectionBegin)
 		}
 	}
 }
@@ -450,21 +460,22 @@ func TestInjectAccountSystemPromptResponsesInstructionOrder(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, string(next), string(again))
 				got := promptInjectionObject(t, next)
-				items := got["input"].([]any)
+				items := promptInjectionValue[[]any](t, got["input"])
 				require.Len(t, items, len(input), "never add an input history item")
 				require.Equal(t, input[2], items[2])
 				if position == "prepend" && top {
-					require.True(t, strings.HasSuffix(got["instructions"].(string), "TOP"))
+					require.True(t, strings.HasSuffix(promptInjectionValue[string](t, got["instructions"]), "TOP"))
 					require.Equal(t, input, items)
 				} else if position == "prepend" {
-					blocks := items[0].(map[string]any)["content"].([]any)
+					blocks := promptInjectionValue[[]any](t, promptInjectionValue[map[string]any](t, items[0])["content"])
 					require.Len(t, blocks, 2)
-					require.Equal(t, "input_text", blocks[0].(map[string]any)["type"])
-					require.Equal(t, input[0].(map[string]any)["content"].([]any)[0], blocks[1])
+					require.Equal(t, "input_text", promptInjectionValue[map[string]any](t, blocks[0])["type"])
+					originalBlocks := promptInjectionValue[[]any](t, promptInjectionValue[map[string]any](t, input[0])["content"])
+					require.Equal(t, originalBlocks[0], blocks[1])
 				} else {
 					require.Equal(t, input[0], items[0])
-					require.Equal(t, "client", items[1].(map[string]any)["provenance"])
-					require.True(t, strings.HasPrefix(items[1].(map[string]any)["content"].(string), "LAST"))
+					require.Equal(t, "client", promptInjectionValue[map[string]any](t, items[1])["provenance"])
+					require.True(t, strings.HasPrefix(promptInjectionValue[string](t, promptInjectionValue[map[string]any](t, items[1])["content"]), "LAST"))
 					if top {
 						require.Equal(t, "TOP", got["instructions"])
 					}
