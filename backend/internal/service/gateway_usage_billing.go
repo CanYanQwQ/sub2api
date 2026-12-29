@@ -12,6 +12,7 @@ import (
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	"github.com/shopspring/decimal"
 )
 
@@ -1779,6 +1780,7 @@ func (s *GatewayService) buildRecordUsageLog(
 ) *UsageLog {
 	durationMs := int(result.Duration.Milliseconds())
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
+	usageconversation.BindUsage(ctx, requestID, apiKey.ID, user.ID, false)
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
 	if result.geminiImageOutputObserved && result.ImageCount > 0 && result.Usage.ImageOutputTokens <= 0 &&
 		cost != nil && cost.BillingMode == string(BillingModeToken) {

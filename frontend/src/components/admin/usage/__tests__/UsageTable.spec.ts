@@ -20,6 +20,7 @@ import { nextTick } from 'vue'
 import en from '@/i18n/locales/en/admin/resources'
 import zh from '@/i18n/locales/zh/admin/resources'
 import UsageTable from '../UsageTable.vue'
+import { observerUsageContext } from '../observerUsageContext'
 import { freeFastCustomerCostFixture } from './fixtures/freeFastCustomerCost'
 import enDashboard from '@/i18n/locales/en/dashboard'
 import zhDashboard from '@/i18n/locales/zh/dashboard'
@@ -192,6 +193,48 @@ const baseImageRow = {
   image_size_source: null,
   image_size_breakdown: null,
 }
+
+describe('usage conversation access opt-in', () => {
+  const ConversationTableStub = {
+    props: ['columns', 'data'],
+    template: '<div><span v-for="column in columns" :key="column.key" :data-column="column.key"></span><slot v-for="row in data" name="cell-conversation" :row="row" /></div>'
+  }
+  function conversationTable(enabled?: boolean, observer = false) {
+    return mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, id: 42 }],
+        columns: [{ key: 'ip_address', label: 'IP' }],
+        ...(enabled === undefined ? {} : { canViewConversation: enabled })
+      },
+      global: {
+        provide: { [observerUsageContext as symbol]: observer },
+        stubs: { DataTable: ConversationTableStub, Icon: true, Teleport: true }
+      }
+    })
+  }
+
+  it('keeps shared user tables closed by default', () => {
+    const wrapper = conversationTable()
+    expect(wrapper.find('[data-column="conversation"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="usage-view-conversation"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('appends the explicit operation after IP and emits only the usage record ID', async () => {
+    const wrapper = conversationTable(true)
+    expect(wrapper.findAll('[data-column]').map(element => element.attributes('data-column'))).toEqual(['ip_address', 'conversation'])
+    await wrapper.get('[data-testid="usage-view-conversation"]').trigger('click')
+    expect(wrapper.emitted('viewConversation')).toEqual([[42]])
+    wrapper.unmount()
+  })
+
+  it('keeps observer tables closed even if the opt-in prop is accidentally supplied', () => {
+    const wrapper = conversationTable(true, true)
+    expect(wrapper.find('[data-column="conversation"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="usage-view-conversation"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
 
 describe('admin UsageTable tooltip', () => {
   it.each(['en', 'zh'] as const)('shows verified image failure without treating every zero charge as failure (%s)', (language) => {

@@ -18,7 +18,7 @@
     </div>
     <div class="overflow-auto">
       <DataTable
-        :columns="columns"
+        :columns="tableColumns"
         :data="data"
         :loading="loading"
         :server-side-sort="serverSideSort"
@@ -26,6 +26,12 @@
         :default-sort-order="defaultSortOrder"
         @sort="(key, order) => $emit('sort', key, order)"
       >
+        <template #header-conversation>
+          <span class="inline-flex items-center gap-1.5">
+            {{ t('admin.usageConversation.column') }}
+            <NewFeatureBadge v-if="canViewConversation && !observerMode" :notice-id="NEW_FEATURE_NOTICES.usageConversations" :user-id="noticeUserId" />
+          </span>
+        </template>
         <template #cell-user="{ row }">
           <div class="text-sm">
             <span v-if="observerMode" class="font-medium text-gray-900 dark:text-white">{{ row.user?.email || "-" }}</span>
@@ -348,6 +354,18 @@
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
+        <template #cell-conversation="{ row }">
+          <button
+            v-if="canViewConversation && !observerMode"
+            type="button"
+            class="btn btn-secondary min-h-11 whitespace-nowrap px-3 text-xs sm:min-h-9"
+            data-testid="usage-view-conversation"
+            @click="$emit('viewConversation', row.id)"
+          >
+            {{ t('admin.usageConversation.view') }}
+          </button>
+        </template>
+
         <template #empty><EmptyState :message="t('usage.noRecords')" /></template>
       </DataTable>
     </div>
@@ -583,6 +601,8 @@ import { computed, ref, inject, onUnmounted } from 'vue'
 import { useWindowSize } from '@vueuse/core'
 import UsageDetailPopover from './UsageDetailPopover.vue'
 import UsageApiKeyName from './UsageApiKeyName.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { observerUsageContext } from './observerUsageContext'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -644,6 +664,7 @@ import { customerCostSnapshot, customerCostsUnknown, customerCachePrices, type C
 import type { Column } from '@/components/common/types'
 
 interface Props {
+  noticeUserId?: number
   data: AdminUsageLog[]
   loading?: boolean
   columns: Column[]
@@ -656,6 +677,8 @@ interface Props {
   flat?: boolean
   /** 管理端默认可见；用户端还要打开「向用户展示」。 */
   cacheRateAudience?: 'admin' | 'user'
+  /** Explicit administrator opt-in: shared user and observer tables stay closed. */
+  canViewConversation?: boolean
 }
 
 const observerMode = inject(observerUsageContext, false)
@@ -669,14 +692,22 @@ const props = withDefaults(defineProps<Props>(), {
   showAccountBilling: true,
   showUpstreamEndpoint: true,
   flat: false,
-  cacheRateAudience: 'admin'
+  cacheRateAudience: 'admin',
+  canViewConversation: false
 })
 const emit = defineEmits<{
   userClick: [userID: number, email?: string]
   sort: [key: string, order: 'asc' | 'desc']
   ipGeoBatchFailed: []
+  viewConversation: [usageID: number]
 }>()
 const { t } = useI18n()
+const tableColumns = computed(() => {
+  const columns = props.columns.filter(column => column.key !== 'conversation')
+  return props.canViewConversation && !observerMode
+    ? [...columns, { key: 'conversation', label: t('admin.usageConversation.column'), sortable: false, class: 'w-32' }]
+    : columns
+})
 const { width: viewportWidth } = useWindowSize()
 const isMobile = computed(() => viewportWidth.value < 768)
 const appStore = useAppStore()

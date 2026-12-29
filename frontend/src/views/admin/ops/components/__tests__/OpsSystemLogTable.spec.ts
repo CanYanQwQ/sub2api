@@ -172,30 +172,29 @@ describe('rolling log retention settings', () => {
     mockUpdateRuntimeLogConfig.mockImplementation(async config => config)
   })
 
-  it('loads and saves separate operations and request retention windows', async () => {
+  it('keeps usage retention read-only while operations log retention stays editable', async () => {
     const wrapper = mountTable()
     await flushPromises()
     const fields = wrapper.findAllComponents(LogRetentionSelect)
-    expect(fields.map(field => field.props('modelValue'))).toEqual([30, 90])
+    expect(fields.map(field => field.props('modelValue'))).toEqual([30])
+    expect(wrapper.get('[data-testid="usage-retention-manual"]').text()).toBe('admin.ops.systemLogs.requestRetentionManual')
     fields[0]!.vm.$emit('update:modelValue', 7)
-    fields[1]!.vm.$emit('update:modelValue', 180)
     await saveButton(wrapper).trigger('click')
     await flushPromises()
-    expect(mockUpdateRuntimeLogConfig).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 7, request_retention_days: 180 }))
+    expect(mockUpdateRuntimeLogConfig).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 7, request_retention_days: 0 }))
     wrapper.unmount()
   })
 
-  it('supports forever and rejects fractional or empty custom days', async () => {
+  it('always disables automatic usage cleanup and rejects invalid operations retention days', async () => {
     const wrapper = mountTable()
     await flushPromises()
-    const requestField = wrapper.findAllComponents(LogRetentionSelect)[1]!
-    requestField.vm.$emit('update:modelValue', 0)
     await saveButton(wrapper).trigger('click')
     await flushPromises()
     expect(mockUpdateRuntimeLogConfig).toHaveBeenCalledWith(expect.objectContaining({ request_retention_days: 0 }))
     mockUpdateRuntimeLogConfig.mockClear()
+    const operationsField = wrapper.findComponent(LogRetentionSelect)
     for (const value of [1.5, Number.NaN, -1, 3651]) {
-      requestField.vm.$emit('update:modelValue', value)
+      operationsField.vm.$emit('update:modelValue', value)
       await saveButton(wrapper).trigger('click')
     }
     expect(mockUpdateRuntimeLogConfig).not.toHaveBeenCalled()

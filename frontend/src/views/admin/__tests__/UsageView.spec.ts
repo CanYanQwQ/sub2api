@@ -7,10 +7,20 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
+import UsageTable from '@/components/admin/usage/UsageTable.vue'
+import UsageConversationDialog from '@/components/admin/usage/UsageConversationDialog.vue'
+import UsageConversationSettings from '@/components/admin/usage/UsageConversationSettings.vue'
 import { usagePerMinute } from '@/utils/usageRate'
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
+const authState = vi.hoisted(() => ({ user: { id: 41 }, isAdmin: false }))
+vi.mock('@/stores/auth', async () => {
+  const { reactive } = await vi.importActual<typeof import('vue')>('vue')
+  const state = reactive(authState)
+  return { useAuthStore: () => state }
+})
+beforeEach(() => { useAuthStore().isAdmin = false; useAuthStore().user!.id = 41 })
 
 const { list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite, listCleanupTasks, createCleanupTask, showWarning } = vi.hoisted(() => {
   vi.stubGlobal('localStorage', {
@@ -208,6 +218,7 @@ const mountRouteFilteredUsageView = (realDatePicker = false, realCleanupDialog =
   global: { stubs: {
     AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
     UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: !realCleanupDialog,
+    UsageConversationDialog: true, UsageConversationSettings: true, NewFeatureBadge: true,
     BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
     ConfirmDialog: { props: ['show'], emits: ['confirm'], template: '<button v-if="show" data-test="cleanup-confirm" @click="$emit(\'confirm\')">confirm</button>' },
     UserBalanceHistoryModal: true, Pagination: true, Select: true,
@@ -243,6 +254,54 @@ describe('admin UsageView route filters', () => {
     vi.useRealTimers()
   })
 
+  it('opens conversations only for the primary-site administrator and clears the dialog on access loss', async () => {
+    authState.isAdmin = true
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageTable).props('canViewConversation')).toBe(true)
+    expect(wrapper.findComponent(UsageConversationSettings).exists()).toBe(true)
+    wrapper.findComponent(UsageTable).vm.$emit('viewConversation', 42)
+    await flushPromises()
+    expect(wrapper.findComponent(UsageConversationDialog).props()).toMatchObject({ show: true, usageId: 42 })
+    await wrapper.setProps({ observerMode: true })
+    expect(wrapper.findComponent(UsageConversationDialog).exists()).toBe(false)
+    expect(wrapper.findComponent(UsageConversationSettings).exists()).toBe(false)
+    expect(wrapper.findComponent(UsageTable).props('canViewConversation')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not expose the conversation feature on a subsite', async () => {
+    authState.isAdmin = true
+    const settings = useAppStore().cachedPublicSettings as Record<string, unknown>
+    settings.subsite_id = 7
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      expect(wrapper.findComponent(UsageTable).props('canViewConversation')).toBe(false)
+      expect(wrapper.findComponent(UsageConversationSettings).exists()).toBe(false)
+      expect(wrapper.findComponent(UsageConversationDialog).exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      delete settings.subsite_id
+    }
+  })
+
+  it('clears the selected conversation and remounts sensitive controls when the administrator ID changes', async () => {
+    useAuthStore().isAdmin = true
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    wrapper.findComponent(UsageTable).vm.$emit('viewConversation', 42)
+    await flushPromises()
+    const previousDialog = wrapper.findComponent(UsageConversationDialog).vm.$.uid
+    const previousSettings = wrapper.findComponent(UsageConversationSettings).vm.$.uid
+    expect(wrapper.findComponent(UsageConversationDialog).props('show')).toBe(true)
+    useAuthStore().user!.id = 99
+    await flushPromises()
+    expect(wrapper.findComponent(UsageConversationDialog).props()).toMatchObject({ show: false, usageId: null })
+    expect(wrapper.findComponent(UsageConversationDialog).vm.$.uid).not.toBe(previousDialog)
+    expect(wrapper.findComponent(UsageConversationSettings).vm.$.uid).not.toBe(previousSettings)
+    wrapper.unmount()
+  })
 
   it('gives the RPM/TPM card the range its stats were loaded for, not a newer pending range', async () => {
     const wrapper = mountRouteFilteredUsageView()

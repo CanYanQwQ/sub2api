@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	"go.uber.org/zap"
 )
 
@@ -500,6 +501,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			requestID = stable
 		}
 	}
+
+	usageconversation.BindUsage(ctx, requestID, apiKey.ID, user.ID, result.OpenAIWSMode)
 
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model

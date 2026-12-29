@@ -1,0 +1,32 @@
+export default {
+  usageConversation: {
+    column: 'Conversation',
+    view: 'View conversation',
+    title: 'Conversation',
+    scope: 'Only the last user question and this request’s AI answer are shown.',
+    question: 'User',
+    answer: 'AI',
+    noQuestion: 'No user text was recorded for this request.',
+    noAnswer: 'This request did not produce a recorded answer.',
+    attachment: 'Attachment not saved',
+    notRecorded: 'No conversation was saved for this record.',
+    notRecordedHint: 'Only new requests made while conversation recording is enabled can be saved.',
+    expired: 'The conversation has expired.',
+    expiredHint: 'Conversation text is kept for 30 days. Usage records, tokens and costs remain unchanged.',
+    partial: 'Answer incomplete',
+    truncated: 'Content truncated',
+    loadFailed: 'Could not load the conversation. Please retry.',
+    delete: 'Delete conversation',
+    deleteConfirm: 'Delete only this conversation text? The usage record, tokens and costs will remain. This cannot be undone.',
+    deleteFailed: 'Could not delete the conversation. Please retry.',
+    deleted: 'Conversation text deleted. The usage record was retained.',
+    expires: 'Text expires: {time}',
+    settings: 'Conversation recording',
+    settingsOn: 'Recording enabled',
+    settingsOff: 'Recording disabled',
+    settingsHint: 'Off by default. When enabled, new questions and answers are saved encrypted for 30 days and are visible only to administrators. Expiration deletes text only; usage records are retained until manually cleared.',
+    settingsFailed: 'Could not load recording settings.',
+    saveFailed: 'Could not save the setting. Please retry.',
+    saved: 'Conversation recording setting saved.'
+  }
+}

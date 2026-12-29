@@ -307,6 +307,34 @@ class ReleaseMatrixTest(unittest.TestCase):
                      'SmartOpsNav.spec.ts', 'SmartOpsSidebarSettings.spec.ts'):
             self.assertIn(name, frontend)
 
+    def test_usage_conversation_tests_gate_publication(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        jobs = workflow['jobs']
+        self.assertIn('validate-usage-conversations', jobs['release']['needs'])
+        validation = jobs['validate-usage-conversations']
+        self.assertEqual(validation['needs'], 'prepare')
+        self.assertEqual(validation['env']['GOMEMLIMIT'], '3GiB')
+        self.assertEqual(validation['env']['GOMAXPROCS'], '2')
+        self.assertIn('@127.0.0.1:5432/', validation['env']['SUB2API_CONVERSATION_TEST_DSN'])
+        self.assertIn('postgres', validation['services'])
+        checkout = next(step for step in validation['steps'] if step.get('uses', '').startswith('actions/checkout@'))
+        self.assertEqual(checkout['with']['ref'], '${{ needs.prepare.outputs.sha }}')
+        commands = '\n'.join(step.get('run', '') for step in validation['steps'])
+        self.assertIn('go test -p 1 -race ./internal/usageconversation', commands)
+        for name in ('UsageConversation', 'DashboardAggregationService', 'RequestLogRetention',
+                     'SubmitUsageRecordTaskCopiesRequestContext', 'WrapUsageRecordTaskContext'):
+            self.assertIn(name, commands)
+        self.assertIn('-tags=integration ./internal/usageconversation ./internal/integration/usageconversation', commands)
+        self.assertIn('if skipped or not required <= passed:', commands)
+        for name in ('TestUsageConversationPostgres', 'TestUsageConversationHTTPToAdminFlow',
+                     '/Chat_JSON', '/Responses_SSE', '/Claude_SSE', '/Gemini_JSON'):
+            self.assertIn(name, commands)
+        frontend = '\n'.join(step.get('run', '') for step in jobs['build-frontend']['steps'])
+        for name in ('UsageConversationDialog.spec.ts', 'UsageConversationSettings.spec.ts',
+                     'conversationMarkdown.spec.ts', 'usageConversations.spec.ts',
+                     'UsageView.spec.ts', 'UsageTable.spec.ts', 'OpsSystemLogTable.spec.ts'):
+            self.assertIn(name, frontend)
+
     def test_personal_deployment_helpers_use_the_owner_release_stream(self):
         expected = {
             'deploy/install.sh': ['GITHUB_REPO="${SUB2API_GITHUB_REPO:-CanYanQwQ/sub2api}"'],

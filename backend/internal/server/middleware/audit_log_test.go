@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -206,6 +207,42 @@ func TestPromptAuditMutationAuditRoutesHaveStableActionsAndOmitBodies(t *testing
 		require.Equal(t, action, auditActionOverrides[route])
 		_, omitted := auditBodyOmittedRoutes[route]
 		require.Truef(t, omitted, "%s must not persist its credential or confirmation-bearing body", route)
+	}
+}
+
+func TestUsageConversationAuditRecordsAccessWithoutBodies(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(ContextKeyUser), AuthSubject{UserID: 77})
+		c.Set(string(ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	router.GET("/api/v1/admin/usage/:id/conversation", func(c *gin.Context) {
+		SetAuditExtra(c, map[string]any{"result": true, "question": "private-question"})
+		c.JSON(http.StatusOK, gin.H{"question": "private-question", "answer": "private-answer"})
+	})
+	router.DELETE("/api/v1/admin/usage/:id/conversation", func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		request := httptest.NewRequest(method, "/api/v1/admin/usage/123/conversation", strings.NewReader(`{"question":"private-question"}`))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), request)
+	}
+	auditService.Stop()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Len(t, repository.logs, 2)
+	for _, entry := range repository.logs {
+		serialized, err := json.Marshal(entry)
+		require.NoError(t, err)
+		require.NotContains(t, string(serialized), "private-question")
+		require.NotContains(t, string(serialized), "private-answer")
 	}
 }
 

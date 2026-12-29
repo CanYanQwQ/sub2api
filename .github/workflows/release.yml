@@ -196,6 +196,65 @@ jobs:
               raise SystemExit(f'Incomplete prompt persistence checks: skipped={skipped}, missing={sorted(required - passed)}')
           PY
 
+  validate-usage-conversations:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18.1
+        env:
+          POSTGRES_USER: conversation_ci
+          POSTGRES_PASSWORD: conversation-ci-only
+          POSTGRES_DB: conversation_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U conversation_ci -d conversation_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      SUB2API_CONVERSATION_TEST_DSN: postgres://conversation_ci:conversation-ci-only@127.0.0.1:5432/conversation_ci?sslmode=disable
+      GOMEMLIMIT: 3GiB
+      GOGC: '50'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Test conversation parsing, encryption and bounded capture
+        working-directory: backend
+        run: go test -p 1 ./internal/usageconversation -count=1
+      - name: Test conversation capture races
+        working-directory: backend
+        run: go test -p 1 -race ./internal/usageconversation -count=1
+      - name: Test administrator access, audit and permanent usage retention
+        working-directory: backend
+        run: go test -p 1 -tags=unit ./internal/handler/admin ./internal/server/middleware ./internal/server/routes ./internal/handler ./internal/service -run '^Test(UsageConversation|GatewayRoutes|DashboardAggregationService|RequestLogRetention|RuntimeLogConfig|DefaultNormalizeAndValidateRuntimeLogConfig|SubmitUsageRecordTaskCopiesRequestContext|OpenAISubmitUsageRecordTaskCopiesRequestContext|WrapUsageRecordTaskContext)' -count=1
+      - name: Test persisted conversation flow without skipped checks
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p 1 -json -tags=integration ./internal/usageconversation ./internal/integration/usageconversation -run '^Test(UsageConversationPostgres|UsageConversationHTTPToAdminFlow)$' -count=1 -timeout=10m | tee "$RUNNER_TEMP/usage-conversations.jsonl"
+          python3 - "$RUNNER_TEMP/usage-conversations.jsonl" <<'PY'
+          import json, sys
+          rows = [json.loads(line) for line in open(sys.argv[1]) if line.startswith('{')]
+          passed = {row['Test'] for row in rows if row.get('Action') == 'pass' and row.get('Test')}
+          skipped = [row['Test'] for row in rows if row.get('Action') == 'skip' and row.get('Test')]
+          required = {'TestUsageConversationPostgres', 'TestUsageConversationHTTPToAdminFlow',
+                      'TestUsageConversationHTTPToAdminFlow/Chat_JSON',
+                      'TestUsageConversationHTTPToAdminFlow/Responses_SSE',
+                      'TestUsageConversationHTTPToAdminFlow/Claude_SSE',
+                      'TestUsageConversationHTTPToAdminFlow/Gemini_JSON'}
+          if skipped or not required <= passed:
+              raise SystemExit(f'Incomplete conversation checks: skipped={skipped}, missing={sorted(required - passed)}')
+          PY
+
   build-frontend:
     needs: prepare
     runs-on: ubuntu-latest
@@ -224,6 +283,9 @@ jobs:
       - name: Test prompt injection and operations navigation
         working-directory: frontend
         run: pnpm exec vitest run src/views/admin/__tests__/PromptInjectionView.spec.ts src/api/admin/__tests__/promptInjection.spec.ts src/utils/__tests__/promptInjectionConfig.spec.ts src/components/admin/operations/__tests__/SmartOpsNav.spec.ts src/components/settings/SmartOpsSidebarSettings.spec.ts src/utils/__tests__/smartOpsSidebar.spec.ts --maxWorkers=2 --minWorkers=1
+      - name: Test conversation UI, Markdown safety and manual usage retention
+        working-directory: frontend
+        run: pnpm exec vitest run src/components/admin/usage/__tests__/UsageConversationDialog.spec.ts src/components/admin/usage/__tests__/UsageConversationSettings.spec.ts src/utils/__tests__/conversationMarkdown.spec.ts src/api/__tests__/usageConversations.spec.ts src/views/admin/__tests__/UsageView.spec.ts src/components/admin/usage/__tests__/UsageTable.spec.ts src/views/admin/ops/components/__tests__/OpsSystemLogTable.spec.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm run build
         working-directory: frontend
       - uses: actions/upload-artifact@v7
@@ -345,7 +407,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [prepare, validate-customization, validate-prompt-persistence, test-recharge-leaderboard, build-binaries, build-reauth-runtime]
+    needs: [prepare, validate-customization, validate-prompt-persistence, validate-usage-conversations, test-recharge-leaderboard, build-binaries, build-reauth-runtime]
     runs-on: ubuntu-latest
     permissions:
       contents: write

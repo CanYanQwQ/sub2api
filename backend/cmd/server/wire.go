@@ -23,6 +23,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/serverless"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
@@ -170,6 +171,7 @@ func provideAppLifecycle(
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
 	cyberModeration *service.ContentModerationService,
+	conversations *usageconversation.Manager,
 ) *AppLifecycle {
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
@@ -587,6 +589,7 @@ func provideAppLifecycle(
 				}
 			}
 			bg.Wait()
+			conversations.Stop()
 			runSequential(infraSteps)
 			if ctx.Err() != nil {
 				log.Printf("[Cleanup] Warning: cleanup timed out after 10 seconds")

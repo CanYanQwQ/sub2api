@@ -9,6 +9,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	openaiwsv2 "github.com/Wei-Shaw/sub2api/internal/service/openai_ws_v2"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	coderws "github.com/coder/websocket"
 )
@@ -43,7 +44,9 @@ func (c *captureUpstreamFrameConn) ReadFrame(ctx context.Context) (coderws.Messa
 // WriteCapturedWSClient observes successfully delivered downstream frames.
 func WriteCapturedWSClient(ctx context.Context, conn *coderws.Conn, t coderws.MessageType, payload []byte) error {
 	capture := requestcapture.FromContext(ctx)
-	return capture.DeliverClientFrame(payload, func() error { return conn.Write(ctx, t, payload) })
+	return usageconversation.DeliverClientFrame(ctx, payload, func() error {
+		return capture.DeliverClientFrame(payload, func() error { return conn.Write(ctx, t, payload) })
+	})
 }
 func captureWSLeaseWrite(ctx context.Context, account int64, headers http.Header, value any, write func() error) error {
 	capture := requestcapture.FromContext(ctx)

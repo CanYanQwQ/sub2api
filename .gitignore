@@ -316,3 +316,7 @@ __pycache__/
 **/account-*.before.json
 **/accounts-export*.json
 **/request-captures/
+
+# Local private handoff and credential archives: never publish.
+/HANDOFF.md
+/.handoffs/

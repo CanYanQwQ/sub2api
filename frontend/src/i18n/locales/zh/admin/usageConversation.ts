@@ -1,0 +1,32 @@
+export default {
+  usageConversation: {
+    column: '对话',
+    view: '查看对话',
+    title: '查看对话',
+    scope: '仅显示本次请求的最后一条用户问题和本次 AI 回答。',
+    question: '用户',
+    answer: 'AI',
+    noQuestion: '本次请求没有记录到用户文字。',
+    noAnswer: '本次请求未产生已记录的回答。',
+    attachment: '附件未保存',
+    notRecorded: '此记录未保存对话。',
+    notRecordedHint: '只有开启对话记录后产生的新请求才能保存对话。',
+    expired: '此对话已到期。',
+    expiredHint: '对话正文保留 30 天，使用记录、Token 和费用保持不变。',
+    partial: '回答不完整',
+    truncated: '内容已截断',
+    loadFailed: '对话加载失败，请重试。',
+    delete: '删除对话',
+    deleteConfirm: '仅删除这条对话正文？使用记录、Token 和费用将保留，此操作无法撤销。',
+    deleteFailed: '对话删除失败，请重试。',
+    deleted: '对话正文已删除，使用记录已保留。',
+    expires: '正文到期时间：{time}',
+    settings: '对话记录',
+    settingsOn: '已开启记录',
+    settingsOff: '未开启记录',
+    settingsHint: '默认关闭。开启后加密保存新请求的用户问题和 AI 回答，仅管理员可见，正文保留 30 天。到期仅删除正文；使用记录保留，直到你手动清理。',
+    settingsFailed: '对话记录设置加载失败。',
+    saveFailed: '设置保存失败，请重试。',
+    saved: '对话记录设置已保存。'
+  }
+}

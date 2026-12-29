@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	"io"
 	"net/http"
 	"strings"
@@ -133,6 +134,7 @@ func readRequestBodyWithBudget(req *http.Request, limits ...int64) (result reque
 	defer func() {
 		if resultErr == nil && req != nil {
 			requestcapture.FromContext(req.Context()).ClientRequest(result.data, req.Header.Get("Content-Type"), req.Header)
+			usageconversation.ObserveRequest(req.Context(), result.data)
 		}
 	}()
 

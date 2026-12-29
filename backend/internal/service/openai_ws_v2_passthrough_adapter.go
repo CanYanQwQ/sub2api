@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	"io"
 	"net/http"
 	"net/url"
@@ -628,6 +629,7 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
+				usageconversation.ObserveClientFrame(ctx, frame.payload)
 				return frame.messageType, frame.payload, nil
 			}
 			if timeout == nil && c.waitingForNextTurn.Load() && c.interTurnIdleTimeout > 0 {
@@ -649,6 +651,7 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
+				usageconversation.ObserveClientFrame(ctx, frame.payload)
 				return frame.messageType, frame.payload, nil
 			case <-c.interTurnStarted:
 			case <-timeout:
@@ -723,6 +726,7 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 	}
 	if c.controlCtx != nil {
 		ctx = requestcapture.WithSession(ctx, requestcapture.FromContext(c.controlCtx))
+		ctx = usageconversation.CopyContext(c.controlCtx, ctx)
 	}
 	frames := [][]byte{payload}
 	if msgType == coderws.MessageText {

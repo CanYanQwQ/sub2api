@@ -105,6 +105,7 @@
 
         <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
           <template #after-reset>
+            <UsageConversationSettings v-if="canViewConversations && activeTab === 'usage'" :key="authStore.user?.id" :user-id="authStore.user?.id" />
             <div v-if="activeTab === 'usage' || activeTab === 'errors'" class="relative" ref="columnDropdownRef">
 <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.usageUsernameColumn" :user-id="authStore.user?.id" />
               <button
@@ -154,9 +155,11 @@
             :default-sort-key="'created_at'"
             :default-sort-order="'desc'"
             :cache-rate-audience="props.observerMode ? 'user' : 'admin'"
+            :can-view-conversation="canViewConversations"
             @sort="handleSort"
             @userClick="handleUserClick"
             @ipGeoBatchFailed="handleIpGeoBatchFailed"
+            @view-conversation="openConversation"
           />
           <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
         </div>
@@ -194,6 +197,7 @@
     </div>
   </AppLayout>
   <UsageExportProgress :show="exportProgress.show" :progress="exportProgress.progress" :current="exportProgress.current" :total="exportProgress.total" :estimated-time="exportProgress.estimatedTime" @cancel="cancelExport" />
+  <UsageConversationDialog v-if="canViewConversations" :key="authStore.user?.id" :show="conversationId !== null" :usage-id="conversationId" @close="conversationId = null" />
   <UsageCleanupDialog
     v-if="!props.observerMode && cleanupUsesCalendarDates"
     :show="cleanupDialogVisible"
@@ -233,6 +237,8 @@ import { resolveUsageStatsWindow, type UsageRateWindow, type UsageTrendRateConte
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
+import UsageConversationDialog from '@/components/admin/usage/UsageConversationDialog.vue'
+import UsageConversationSettings from '@/components/admin/usage/UsageConversationSettings.vue'
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
@@ -252,6 +258,13 @@ provide(observerUsageContext, props.observerMode)
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const canViewConversations = computed(() => authStore.isAdmin && !props.observerMode && !appStore.cachedPublicSettings?.subsite_id)
+const conversationId = ref<number | null>(null)
+watch(canViewConversations, allowed => { if (!allowed) conversationId.value = null })
+watch(() => authStore.user?.id, () => { conversationId.value = null }, { flush: 'sync' })
+function openConversation(id: number) {
+  if (canViewConversations.value && Number.isSafeInteger(id) && id > 0) conversationId.value = id
+}
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'

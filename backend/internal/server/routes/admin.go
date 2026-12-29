@@ -149,7 +149,7 @@ func RegisterAdminRoutes(
 		registerSubscriptionRoutes(admin, h)
 
 		// 使用记录管理
-		registerUsageRoutes(admin, h)
+		registerUsageRoutes(admin, h, stepUpAuth)
 
 		// 用户属性管理
 		registerUserAttributeRoutes(admin, h)
@@ -955,11 +955,15 @@ func registerSubscriptionRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.GET("/users/:id/subscriptions", h.Admin.Subscription.ListByUser)
 }
 
-func registerUsageRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+func registerUsageRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
 	usage := admin.Group("/usage")
 	{
 		usage.GET("", h.Admin.Usage.List)
 		usage.GET("/stats", h.Admin.Usage.Stats)
+		usage.GET("/conversation-settings", h.Admin.Usage.ConversationSettings)
+		usage.PUT("/conversation-settings", gin.HandlerFunc(stepUpAuth), h.Admin.Usage.UpdateConversationSettings)
+		usage.GET("/:id/conversation", h.Admin.Usage.Conversation)
+		usage.DELETE("/:id/conversation", gin.HandlerFunc(stepUpAuth), h.Admin.Usage.DeleteConversation)
 		usage.GET("/discount-preview", h.Admin.Usage.PreviewUsageDiscount)
 		usage.POST("/discount-preview", h.Admin.Usage.PreviewUsageDiscount)
 		usage.GET("/discount-status", h.Admin.Usage.DiscountStatus)

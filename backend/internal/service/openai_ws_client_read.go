@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	coderws "github.com/coder/websocket"
 )
 
@@ -120,6 +121,7 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 				capture := requestcapture.FromContext(controlCtx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(result.payload)
+				usageconversation.ObserveClientFrame(controlCtx, result.payload)
 			}
 			return result.messageType, result.payload, result.err
 		case <-timeoutStart:

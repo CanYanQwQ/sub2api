@@ -89,3 +89,7 @@ CLAUDE.md
 **/totp-recovery/
 **/*.sealed
 **/credential-operations.key
+
+# Local private handoff and credential archives: never publish.
+/HANDOFF.md
+/.handoffs/

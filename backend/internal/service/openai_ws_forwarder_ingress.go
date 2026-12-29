@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -473,6 +474,7 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
+			usageconversation.ObserveClientFrame(ctx, frame.payload)
 			return frame.messageType, frame.payload, nil
 		}
 		select {
@@ -490,6 +492,7 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
+			usageconversation.ObserveClientFrame(ctx, frame.payload)
 			return frame.messageType, frame.payload, nil
 		}
 	}
@@ -1232,6 +1235,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if eventBytes != nil {
 				writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
 				writeCtx = requestcapture.WithSession(writeCtx, requestcapture.FromContext(c.Request.Context()))
+				writeCtx = usageconversation.CopyContext(c.Request.Context(), writeCtx)
 				_ = WriteCapturedWSClient(writeCtx, clientConn, coderws.MessageText, eventBytes)
 				cancel()
 			}
@@ -1283,6 +1287,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		defer displayMu.Unlock()
 		writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
 		writeCtx = requestcapture.WithSession(writeCtx, requestcapture.FromContext(c.Request.Context()))
+		writeCtx = usageconversation.CopyContext(c.Request.Context(), writeCtx)
 		defer cancel()
 		message = restoreCodexToolNamesFromContext(c, message)
 		message = rewriteCodexResponseMetadataModelsETag(c, message)

@@ -31,6 +31,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	openaiwsv2 "github.com/Wei-Shaw/sub2api/internal/service/openai_ws_v2"
+	"github.com/Wei-Shaw/sub2api/internal/usageconversation"
 
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -570,7 +571,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
-	return service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent)))
+	return usageconversation.CopyContext(parent, service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent))))
 }
 
 // wrapUsageRecordTaskContext 包装计费任务：复制请求级 context 值，并接管请求的在途余额预留引用。

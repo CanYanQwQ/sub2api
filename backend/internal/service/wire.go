@@ -460,7 +460,6 @@ func ProvideGrokTokenProvider(
 // ProvideDashboardAggregationService 创建并启动仪表盘聚合服务
 func ProvideDashboardAggregationService(repo DashboardAggregationRepository, timingWheel *TimingWheelService, lockCache LeaderLockCache, db *sql.DB, cfg *config.Config, settingRepo SettingRepository) *DashboardAggregationService {
 	svc := NewDashboardAggregationService(repo, timingWheel, cfg)
-	svc.settingRepo = settingRepo
 	svc.SetLeaderLock(lockCache, db)
 	startBackgroundService(cfg, svc)
 	return svc
@@ -825,6 +824,18 @@ func ProvideScheduledTestService(
 	return svc
 }
 
+// Wire requires a fixed dependency list; keep the optional-argument constructor
+// available to existing tests and embedding callers.
+func ProvideScheduledTestServiceForWire(
+	planRepo ScheduledTestPlanRepository,
+	resultRepo ScheduledTestResultRepository,
+	templateRepo QualityRuleTemplateRepository,
+	accountTests *AccountTestService,
+	settings SettingRepository,
+) *ScheduledTestService {
+	return ProvideScheduledTestService(planRepo, resultRepo, templateRepo, accountTests, settings)
+}
+
 // ProvideScheduledTestRunnerService creates and starts ScheduledTestRunnerService.
 func ProvideScheduledTestRunnerService(
 	planRepo ScheduledTestPlanRepository,
@@ -1104,6 +1115,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 
 // ProviderSet is the Wire provider set for all services
 var ProviderSet = wire.NewSet(
+	NewUsageConversationManager,
 	ProvideTeamService,
 	NewSubsiteService,
 	ProvideQQBotService,
@@ -1238,7 +1250,7 @@ var ProviderSet = wire.NewSet(
 	NewPelicanGroupTestService,
 	NewControlledExperimentGateway,
 	NewControlledExperimentService,
-	ProvideScheduledTestService,
+	ProvideScheduledTestServiceForWire,
 	ProvideScheduledTestRunnerService,
 	NewQualityJudgeService,
 	NewGroupCapacityService,

@@ -232,11 +232,11 @@ func TestDashboardAggregationService_CleanupRetentionFailure_DoesNotRecord(t *te
 	svc.maybeCleanupRetention(context.Background(), time.Now().UTC())
 
 	require.Nil(t, svc.lastRetentionCleanup.Load())
-	require.Equal(t, 1, repo.cleanupUsageCalls)
-	require.Equal(t, 1, repo.cleanupDedupCalls)
+	require.Zero(t, repo.cleanupUsageCalls)
+	require.Zero(t, repo.cleanupDedupCalls)
 }
 
-func TestDashboardAggregationService_CleanupDedupFailure_DoesNotRecord(t *testing.T) {
+func TestDashboardAggregationService_RetentionNeverDeletesUsageOrDedup(t *testing.T) {
 	repo := &dashboardAggregationRepoTestStub{cleanupDedupErr: errors.New("dedup cleanup failed")}
 	svc := &DashboardAggregationService{
 		repo: repo,
@@ -252,8 +252,9 @@ func TestDashboardAggregationService_CleanupDedupFailure_DoesNotRecord(t *testin
 
 	svc.maybeCleanupRetention(context.Background(), time.Now().UTC())
 
-	require.Nil(t, svc.lastRetentionCleanup.Load())
-	require.Equal(t, 1, repo.cleanupDedupCalls)
+	require.NotNil(t, svc.lastRetentionCleanup.Load())
+	require.Zero(t, repo.cleanupUsageCalls)
+	require.Zero(t, repo.cleanupDedupCalls)
 }
 
 func TestDashboardAggregationService_PartitionFailure_DoesNotAggregate(t *testing.T) {
