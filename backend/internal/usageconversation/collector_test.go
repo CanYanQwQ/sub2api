@@ -31,7 +31,7 @@ func TestCollectorExtractsOnlyOneVisibleTurn(t *testing.T) {
 				`{"role":"user","content":"old"},{"type":"function_call_output","output":"secret-tool"},` +
 				`{"type":"message","role":"user","content":[{"type":"input_text","text":"latest"},{"type":"input_file","file_id":"private-file"}]}]}`,
 			response: `{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"secret-thought"}]},` +
-				`{"type":"function_call","arguments":"secret-tool"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"visible answer"}]}]}`,
+				`{"type":"function_call","arguments":"secret-tool"},{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"visible answer"}]}]}`,
 			question: "latest", answer: "visible answer", id: "resp_1", questionAttachment: true,
 		},
 		{
@@ -50,7 +50,7 @@ func TestCollectorExtractsOnlyOneVisibleTurn(t *testing.T) {
 				`{"role":"model","parts":[{"text":"old answer"}]},{"role":"user","parts":[{"text":"visible question"},` +
 				`{"functionResponse":{"response":{"text":"secret-tool"}}},{"fileData":{"fileUri":"private-file"}}]}]}`,
 			response: `{"responseId":"gemini_1","candidates":[{"index":0,"content":{"role":"model","parts":[{"thought":true,"text":"secret-thought"},` +
-				`{"text":"visible answer"},{"inlineData":{"data":"secret-base64"}},{"functionCall":{"args":{"text":"secret-tool"}}}]},"finishReason":"STOP"},` +
+				`{"text":"visible answer"},{"inlineData":{"data":"secret-base64"}}]},"finishReason":"STOP"},` +
 				`{"index":1,"content":{"parts":[{"text":"not-first-choice"}]}}]}`,
 			question: "visible question", answer: "visible answer", id: "gemini_1", questionAttachment: true, answerAttachment: true,
 		},

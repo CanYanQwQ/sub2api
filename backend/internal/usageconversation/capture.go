@@ -318,7 +318,7 @@ func (c *Capture) flushTurnLocked(id string) {
 
 func (c *Capture) submitLocked(record Record) {
 	entry := record.Entry
-	if c.enqueue == nil || (strings.TrimSpace(entry.Question) == "" &&
+	if c.enqueue == nil || (entry.ExtractionVersion != currentExtractionVersion && strings.TrimSpace(entry.Question) == "" &&
 		strings.TrimSpace(entry.Answer) == "" &&
 		!entry.QuestionHasAttachments && !entry.AnswerHasAttachments) {
 		return

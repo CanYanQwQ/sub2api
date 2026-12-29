@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	RetentionDays = 30
-	SettingKey    = "usage_conversation_recording_enabled"
-	maxTextBytes  = 256 << 10
+	RetentionDays            = 30
+	SettingKey               = "usage_conversation_recording_enabled"
+	maxTextBytes             = 256 << 10
+	currentExtractionVersion = 1
 )
 
 var (
@@ -21,6 +22,7 @@ var (
 
 // Entry deliberately has no fields for instructions, reasoning or tools.
 type Entry struct {
+	ExtractionVersion      int    `json:"extraction_version,omitempty"`
 	Question               string `json:"question"`
 	Answer                 string `json:"answer"`
 	QuestionHasAttachments bool   `json:"question_has_attachments"`

@@ -29,7 +29,7 @@ func testRecord() Record {
 	return Record{
 		RequestID: "client:internal-request", APIKeyID: 11, UserID: 22,
 		CreatedAt: time.Now().UTC(),
-		Entry:     Entry{Question: "private user question", Answer: "**private answer**", Complete: true},
+		Entry:     Entry{ExtractionVersion: currentExtractionVersion, Question: "private user question", Answer: "**private answer**", Complete: true},
 	}
 }
 
@@ -146,6 +146,44 @@ func TestDeleteCreatesTombstoneAndCleanupTouchesOnlyBodyTable(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 3, count)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetLegacyConversationHidesUnverifiableAnswerWithoutWriting(t *testing.T) {
+	manager, mock := testManager(t)
+	record := testRecord()
+	record.Entry.ExtractionVersion = 0
+	record.Entry.Answer = "intermediate status\nfinal answer without retained boundaries"
+	record.Entry.AnswerHasAttachments = true
+	sealed, err := manager.encrypt(record)
+	require.NoError(t, err)
+	columns := []string{"request_id", "api_key_id", "user_id", "ciphertext", "created_at", "expires_at", "deleted_at"}
+	mock.ExpectQuery(`SELECT u.request_id,u.api_key_id,u.user_id,`).WithArgs(int64(77)).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(record.RequestID, record.APIKeyID, record.UserID, sealed, record.CreatedAt, record.CreatedAt.Add(30*24*time.Hour), nil))
+	detail, err := manager.GetForUsage(context.Background(), 77)
+	require.NoError(t, err)
+	require.True(t, detail.Available)
+	require.Equal(t, record.Entry.Question, detail.Question)
+	require.Empty(t, detail.Answer)
+	require.False(t, detail.AnswerHasAttachments)
+	stored, err := manager.decrypt(record, sealed)
+	require.NoError(t, err)
+	require.Equal(t, record.Entry, stored, "display filtering must not rewrite the stored ciphertext")
+	require.NoError(t, mock.ExpectationsWereMet(), "reading must not issue any update or delete")
+}
+
+func TestDisplayFilteringRejectsUnknownVersionsAndBackgroundTasks(t *testing.T) {
+	for _, version := range []int{-1, currentExtractionVersion + 1} {
+		entry := sanitizeForDisplay(Entry{ExtractionVersion: version, Question: "unrecognized input", Answer: "unrecognized output", QuestionHasAttachments: true, AnswerHasAttachments: true})
+		require.Empty(t, entry.Question)
+		require.Empty(t, entry.Answer)
+		require.False(t, entry.QuestionHasAttachments)
+		require.False(t, entry.AnswerHasAttachments)
+	}
+	entry := sanitizeForDisplay(Entry{ExtractionVersion: currentExtractionVersion, Question: "<send_user_message_question_reply>invalid</send_user_message_question_reply>", Answer: "not a confirmed response"})
+	require.Empty(t, entry.Question)
+	require.Empty(t, entry.Answer)
+	ordinary := Entry{ExtractionVersion: currentExtractionVersion, Question: "请解释系统提示词和用户提示词的区别", Answer: "**An ordinary answer**", Complete: true}
+	require.Equal(t, ordinary, sanitizeForDisplay(ordinary), "ordinary questions must not be filtered by keywords")
 }
 
 func TestRecordingSwitchFailsClosedAndLocalDisableInvalidatesCache(t *testing.T) {

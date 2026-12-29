@@ -22,6 +22,7 @@
       <p v-if="!deleted && conversation?.reason !== 'deleted'" class="mx-auto mt-2 max-w-md leading-6 text-gray-500 dark:text-gray-400">{{ t(conversation?.reason === 'expired' ? 'admin.usageConversation.expiredHint' : 'admin.usageConversation.notRecordedHint') }}</p>
     </div>
     <div v-else class="space-y-6" data-testid="conversation-messages">
+      <p v-if="isLegacy" class="text-xs leading-5 text-gray-500 dark:text-gray-400" role="status" data-testid="conversation-legacy">{{ t('admin.usageConversation.legacyHint') }}</p>
       <div class="flex justify-start">
         <div class="conversation-bubble max-w-[92%] sm:max-w-[85%]">
           <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.usageConversation.question') }}</p>
@@ -38,7 +39,7 @@
             <!-- The only HTML sink accepts the strict allow-list renderer. -->
             <div v-if="answer" class="conversation-markdown" data-testid="conversation-answer" v-html="answerHTML"></div>
             <p v-else class="text-gray-500 dark:text-gray-400">{{ t('admin.usageConversation.noAnswer') }}</p>
-            <p v-if="conversation.answer_has_attachments" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.usageConversation.attachment') }}</p>
+            <p v-if="!isLegacy && conversation.answer_has_attachments" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.usageConversation.attachment') }}</p>
           </div>
         </div>
       </div>
@@ -92,7 +93,8 @@ const deleteError = ref('')
 let requestSequence = 0
 let controller: AbortController | null = null
 const question = computed(() => (conversation.value?.question ?? '').slice(0, MAX_CONVERSATION_RENDER_CHARS))
-const answer = computed(() => (conversation.value?.answer ?? '').slice(0, MAX_CONVERSATION_RENDER_CHARS))
+const isLegacy = computed(() => conversation.value?.extraction_version !== 1)
+const answer = computed(() => isLegacy.value ? '' : (conversation.value?.answer ?? '').slice(0, MAX_CONVERSATION_RENDER_CHARS))
 const answerHTML = computed(() => renderConversationMarkdown(answer.value))
 const isTruncated = computed(() => !!conversation.value?.truncated ||
   (conversation.value?.question?.length ?? 0) > MAX_CONVERSATION_RENDER_CHARS ||

@@ -144,8 +144,11 @@ func TestUsageConversationHTTPToAdminFlow(t *testing.T) {
 			response: "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp-fixture\"}}\n\n" +
 				"data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"secret-reasoning\"}\n\n" +
 				"data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"secret-tool\"}\n\n" +
-				"data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"**Responses answer**\"}\n\n" +
-				"data: {\"type\":\"response.output_text.done\",\"output_index\":0,\"content_index\":0,\"text\":\"**Responses answer**\"}\n\n" +
+				"data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":[]}}\n\n" +
+				"data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"secret-progress\"}\n\n" +
+				"data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[]}}\n\n" +
+				"data: {\"type\":\"response.output_text.delta\",\"output_index\":1,\"content_index\":0,\"delta\":\"**Responses answer**\"}\n\n" +
+				"data: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n" +
 				"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-fixture\",\"status\":\"completed\"}}\n\n",
 			question: "latest responses question", answer: "**Responses answer**",
 		},
@@ -172,9 +175,23 @@ func TestUsageConversationHTTPToAdminFlow(t *testing.T) {
 				`{"role":"user","parts":[{"text":"latest gemini question"},{"functionResponse":{"response":{"text":"secret-tool"}}}]}]}`,
 			contentType: "application/json",
 			response: `{"responseId":"gemini-fixture","candidates":[{"index":0,"content":{"role":"model","parts":[` +
-				`{"thought":true,"text":"secret-reasoning"},{"text":"Gemini visible answer"},{"functionCall":{"args":{"text":"secret-tool"}}}]},` +
+				`{"thought":true,"text":"secret-reasoning"},{"text":"Gemini visible answer"}]},` +
 				`"finishReason":"STOP"}]}`,
 			question: "latest gemini question", answer: "Gemini visible answer",
+		},
+		{
+			name: "Responses clarification reply", path: "/v1/responses", route: "/v1/responses",
+			body:        `{"input":"<send_user_message_question_reply>\n[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_synthetic\\\",0]\",\"question\":\"secret-template\",\"answer\":\"human clarification\"}]\n</send_user_message_question_reply>"}`,
+			contentType: "application/json",
+			response:    `{"id":"clarification-fixture","status":"completed","output":[{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"clarification answer"}]}]}`,
+			question:    "human clarification", answer: "clarification answer",
+		},
+		{
+			name: "Responses uncertain background", path: "/v1/responses", route: "/v1/responses",
+			body:        `{"input":"**Output language / 输出语言: 中文 (zh)**\nsecret-template\n**保真 / Fidelity**\nsynthetic background task"}`,
+			contentType: "application/json",
+			response:    `{"id":"background-fixture","status":"completed","output":[{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"secret-background-output"}]}]}`,
+			question:    "", answer: "",
 		},
 	}
 	for _, test := range tests {
@@ -231,7 +248,7 @@ func TestUsageConversationHTTPToAdminFlow(t *testing.T) {
 			require.NotNil(t, detail.ExpiresAt)
 			serialized, err := json.Marshal(detail)
 			require.NoError(t, err)
-			for _, hidden := range []string{"secret-system", "secret-developer", "secret-tool", "secret-reasoning", "rewritten-secret", "old answer", "old question"} {
+			for _, hidden := range []string{"secret-system", "secret-developer", "secret-tool", "secret-reasoning", "secret-progress", "secret-template", "secret-background-output", "rewritten-secret", "old answer", "old question"} {
 				require.NotContains(t, string(serialized), hidden)
 			}
 			deleteRecorder := httptest.NewRecorder()

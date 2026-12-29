@@ -6,6 +6,7 @@ export interface UsageConversationSettings {
 }
 
 export interface UsageConversation {
+  extraction_version?: number
   available: boolean
   reason?: 'not_recorded' | 'expired' | 'deleted'
   question: string

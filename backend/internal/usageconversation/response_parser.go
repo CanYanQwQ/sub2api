@@ -38,6 +38,9 @@ func (c *Collector) chat(body []byte, streamed bool) {
 			c.entry.Truncated = c.entry.Truncated || content.truncated
 		}
 		if choice.FinishReason != nil && *choice.FinishReason != "" {
+			if *choice.FinishReason == "tool_calls" || *choice.FinishReason == "function_call" {
+				c.blockAnswer()
+			}
 			c.incomplete = *choice.FinishReason == "length" || *choice.FinishReason == "content_filter" || *choice.FinishReason == "error"
 			// Keep reading until [DONE] in HTTP streams; later malformed frames
 			// must not silently become a fully recorded answer.
@@ -56,19 +59,89 @@ type responseOutputMessage struct {
 	ID      string          `json:"id"`
 	Type    string          `json:"type"`
 	Role    string          `json:"role"`
+	Phase   string          `json:"phase"`
 	Content json.RawMessage `json:"content"`
+}
+
+type responseOutputState struct {
+	id, kind, role, phase string
+	seen                  bool
+	attachments           bool
+}
+
+func (item *responseOutputState) answerCandidate() bool {
+	return (!item.seen || item.kind == "message" && item.role == "assistant") &&
+		(item.phase == "" || item.phase == "final_answer")
+}
+
+func (item *responseOutputState) standaloneAttachment() bool {
+	if item.phase != "" && item.phase != "final_answer" {
+		return false
+	}
+	switch item.kind {
+	case "image_generation_call", "output_audio", "audio", "image", "file":
+		return true
+	}
+	return false
+}
+
+func (c *Collector) responseItem(index int) *responseOutputState {
+	if index < 0 || index > 4096 {
+		c.invalid = true
+		c.blockAnswer()
+		return nil
+	}
+	if item := c.responseItems[index]; item != nil {
+		return item
+	}
+	if len(c.responseItems) >= maxConversationSegments {
+		c.entry.Truncated, c.invalid = true, true
+		c.blockAnswer()
+		return nil
+	}
+	if c.responseItems == nil {
+		c.responseItems = make(map[int]*responseOutputState)
+	}
+	item := &responseOutputState{}
+	c.responseItems[index] = item
+	return item
+}
+
+func (c *Collector) finalResponseOutput() int {
+	final, candidate, count := -1, -1, 0
+	for index, item := range c.responseItems {
+		if !item.answerCandidate() {
+			continue
+		}
+		if item.phase == "final_answer" {
+			if index > final {
+				final = index
+			}
+		} else {
+			candidate, count = index, count+1
+		}
+	}
+	if final >= 0 {
+		return final
+	}
+	if count == 1 && !c.responseToolCall {
+		return candidate
+	}
+	return -1
+}
+
+func (c *Collector) clearResponseOutput(index int) {
+	for key, text := range c.segments {
+		if key.output == index {
+			c.total -= len(text)
+			delete(c.segments, key)
+		}
+	}
 }
 
 func (c *Collector) responseOutput(items []responseOutputMessage) {
 	for index, item := range items {
-		switch item.Type {
-		case "image_generation_call", "output_audio", "audio", "image", "file":
-			c.entry.AnswerHasAttachments = true
-		}
-		if item.Type != "message" || item.Role != "assistant" {
-			continue
-		}
-		c.replaceResponseMessage(index, item.Content)
+		c.replaceResponseMessage(index, item)
 	}
 }
 
@@ -118,6 +191,8 @@ func (c *Collector) responses(body []byte, streamed bool) {
 		return
 	}
 	switch response.Type {
+	case "response.function_call_arguments.delta", "response.function_call_arguments.done", "response.custom_tool_call_input.delta", "response.custom_tool_call_input.done":
+		c.responseToolCall = true
 	case "response.output_text.delta", "response.refusal.delta":
 		c.text(key, response.Delta, false)
 	case "response.output_text.done":
@@ -131,12 +206,8 @@ func (c *Collector) responses(body []byte, streamed bool) {
 	case "response.content_part.added", "response.content_part.done":
 		// Text deltas and final message snapshots are authoritative. Ignoring
 		// generic content parts prevents unknown types from leaking here.
-	case "response.output_item.done":
-		if response.Item.Type == "message" && response.Item.Role == "assistant" {
-			c.replaceResponseMessage(response.OutputIndex, response.Item.Content)
-		} else if response.Item.Type == "image_generation_call" {
-			c.entry.AnswerHasAttachments = true
-		}
+	case "response.output_item.added", "response.output_item.done":
+		c.replaceResponseMessage(response.OutputIndex, response.Item)
 	case "response.created", "response.in_progress":
 		var inner struct {
 			ID string `json:"id"`
@@ -154,14 +225,7 @@ func (c *Collector) responses(body []byte, streamed bool) {
 		if json.Unmarshal(response.Response, &inner) != nil || !c.identify(inner.ID) {
 			c.invalid = true
 		} else {
-			for index, item := range inner.Output {
-				if item.Type == "image_generation_call" {
-					c.entry.AnswerHasAttachments = true
-				}
-				if item.Type == "message" && item.Role == "assistant" {
-					c.replaceResponseMessage(index, item.Content)
-				}
-			}
+			c.responseOutput(inner.Output)
 		}
 		c.terminal = true
 		c.incomplete = response.Type != "response.completed" && response.Type != "response.done" ||
@@ -169,20 +233,57 @@ func (c *Collector) responses(body []byte, streamed bool) {
 	}
 }
 
-func (c *Collector) replaceResponseMessage(index int, raw json.RawMessage) {
-	content := readContent(raw, false, true)
-	c.entry.AnswerHasAttachments = c.entry.AnswerHasAttachments || content.attachments
+func (c *Collector) replaceResponseMessage(index int, message responseOutputMessage) {
+	item := c.responseItem(index)
+	if item == nil {
+		return
+	}
+	for _, field := range []struct {
+		old  *string
+		next string
+	}{
+		{&item.id, message.ID}, {&item.kind, message.Type},
+		{&item.role, message.Role}, {&item.phase, message.Phase},
+	} {
+		if len(field.next) > 256 || *field.old != "" && field.next != "" && *field.old != field.next {
+			c.invalid = true
+			c.blockAnswer()
+			return
+		}
+		if field.next != "" {
+			*field.old = field.next
+		}
+	}
+	item.seen = true
+	if item.kind != "message" && item.kind != "reasoning" && !item.standaloneAttachment() {
+		c.responseToolCall = true
+	}
+	if item.standaloneAttachment() {
+		item.attachments = true
+	}
+	if !item.answerCandidate() {
+		c.clearResponseOutput(index)
+		if !item.standaloneAttachment() {
+			item.attachments = false
+		}
+		return
+	}
+	if item.phase == "final_answer" {
+		selected := c.finalResponseOutput()
+		for other, pending := range c.responseItems {
+			if other != selected && (other < selected || pending.seen) {
+				c.clearResponseOutput(other)
+			}
+		}
+	}
+	content := readContent(message.Content, false, true)
+	item.attachments = item.attachments || content.attachments
 	c.entry.Truncated = c.entry.Truncated || content.truncated
 	// Compatibility providers may omit text already delivered in deltas.
 	if content.text == "" {
 		return
 	}
-	for key, text := range c.segments {
-		if key.output == index {
-			c.total -= len(text)
-			delete(c.segments, key)
-		}
-	}
+	c.clearResponseOutput(index)
 	c.text(conversationSegment{output: index}, content.text, true)
 }
 
@@ -228,6 +329,9 @@ func (c *Collector) anthropic(body []byte, streamed bool) {
 		c.entry.Truncated = c.entry.Truncated || content.truncated
 		c.terminal = true
 		c.incomplete = response.StopReason == "max_tokens"
+		if response.StopReason == "tool_use" || response.StopReason == "pause_turn" {
+			c.blockAnswer()
+		}
 		return
 	}
 	if response.Index < 0 || response.Index > 4096 {
@@ -256,6 +360,9 @@ func (c *Collector) anthropic(body []byte, streamed bool) {
 		}
 	case "message_delta":
 		c.incomplete = c.incomplete || response.Delta.StopReason == "max_tokens"
+		if response.Delta.StopReason == "tool_use" || response.Delta.StopReason == "pause_turn" {
+			c.blockAnswer()
+		}
 	case "message_stop":
 		c.terminal = true
 	}
@@ -285,6 +392,16 @@ func (c *Collector) gemini(body []byte, streamed bool) {
 	for _, candidate := range response.Candidates {
 		if candidate.Index != 0 || candidate.Content.Role != "" && candidate.Content.Role != "model" {
 			continue
+		}
+		var parts []struct {
+			FunctionCall json.RawMessage `json:"functionCall"`
+		}
+		if json.Unmarshal(candidate.Content.Parts, &parts) == nil {
+			for _, part := range parts {
+				if len(part.FunctionCall) > 0 && string(part.FunctionCall) != "null" {
+					c.blockAnswer()
+				}
+			}
 		}
 		content := readContent(candidate.Content.Parts, true, true)
 		c.text(conversationSegment{}, content.text, !streamed)

@@ -28,14 +28,17 @@ type collectorState struct {
 	segments map[conversationSegment]string
 	total    int
 
-	requestSet bool
-	active     bool
-	closed     bool
-	terminal   bool
-	incomplete bool
-	invalid    bool
-	websocket  bool
-	responseID string
+	requestSet       bool
+	active           bool
+	closed           bool
+	terminal         bool
+	incomplete       bool
+	invalid          bool
+	websocket        bool
+	responseID       string
+	answerBlocked    bool
+	responseItems    map[int]*responseOutputState
+	responseToolCall bool
 
 	mode       byte // 0: detect, j: JSON, s: SSE, x: rejected
 	prefix     []byte
@@ -73,6 +76,13 @@ func (c *Collector) setRequest(body []byte, websocket bool) bool {
 	c.entry.Question = question.text
 	c.entry.QuestionHasAttachments = question.attachments
 	c.entry.Truncated = question.truncated || len(body) > maxConversationJSONBytes
+	c.answerBlocked = question.blocked
+	if question.blocked {
+		c.entry.Question, c.entry.QuestionHasAttachments = "", false
+	}
+	if valid {
+		c.entry.ExtractionVersion = currentExtractionVersion
+	}
 	c.invalid = !valid
 	c.active = valid
 	return valid
@@ -290,8 +300,26 @@ func (c *Collector) ResponseID() string {
 
 func (c *Collector) snapshot() Entry {
 	entry := c.entry
+	entry.Complete = c.terminal && !c.incomplete && !c.invalid
+	if c.answerBlocked {
+		entry.Answer, entry.AnswerHasAttachments = "", false
+		return entry
+	}
+	selected := -1
+	if c.protocol == protocolResponses {
+		selected = c.finalResponseOutput()
+		entry.AnswerHasAttachments = false
+		for index, item := range c.responseItems {
+			if index == selected || item.standaloneAttachment() {
+				entry.AnswerHasAttachments = entry.AnswerHasAttachments || item.attachments
+			}
+		}
+	}
 	keys := make([]conversationSegment, 0, len(c.segments))
 	for key := range c.segments {
+		if c.protocol == protocolResponses && key.output != selected {
+			continue
+		}
 		keys = append(keys, key)
 	}
 	sort.Slice(keys, func(i, j int) bool {
@@ -310,11 +338,24 @@ func (c *Collector) snapshot() Entry {
 	var truncated bool
 	entry.Answer, truncated = limitConversationText(text.String(), maxTextBytes)
 	entry.Truncated = entry.Truncated || truncated
-	entry.Complete = c.terminal && !c.incomplete && !c.invalid
 	return entry
 }
 
 func (c *Collector) text(key conversationSegment, text string, snapshot bool) {
+	if c.answerBlocked {
+		return
+	}
+	if c.protocol == protocolResponses {
+		item := c.responseItem(key.output)
+		if item == nil || !item.answerCandidate() {
+			return
+		}
+		if selected := c.finalResponseOutput(); selected >= 0 && c.responseItems[selected].phase == "final_answer" && key.output != selected {
+			if item.seen || key.output < selected {
+				return
+			}
+		}
+	}
 	old, exists := c.segments[key]
 	if !exists && len(c.segments) >= maxConversationSegments {
 		c.entry.Truncated = true
@@ -331,6 +372,13 @@ func (c *Collector) text(key conversationSegment, text string, snapshot bool) {
 	c.total += len(next) - len(old)
 	c.segments[key] = next
 	c.entry.Truncated = c.entry.Truncated || truncated
+}
+
+func (c *Collector) blockAnswer() {
+	c.answerBlocked = true
+	c.segments = nil
+	c.total = 0
+	c.entry.AnswerHasAttachments = false
 }
 
 func (c *Collector) identify(id string) bool {

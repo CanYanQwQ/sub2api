@@ -68,7 +68,7 @@ func TestUsageConversationPostgres(t *testing.T) {
 	_, err = manager.UpdateSettings(ctx, true)
 	require.NoError(t, err)
 	record := Record{RequestID: "client:fixture", APIKeyID: 7, UserID: 9, CreatedAt: time.Now().UTC(),
-		Entry: Entry{Question: "private question", Answer: "**private answer**", Complete: true}}
+		Entry: Entry{ExtractionVersion: currentExtractionVersion, Question: "private question", Answer: "**private answer**", Complete: true}}
 	require.NoError(t, manager.Save(ctx, record))
 	detail, err := manager.GetForUsage(ctx, 101)
 	require.NoError(t, err)

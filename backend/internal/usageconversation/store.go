@@ -170,9 +170,29 @@ func (m *Manager) GetForUsage(ctx context.Context, id int64) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	detail.Available, detail.Reason, detail.Entry = true, "", entry
+	detail.Available, detail.Reason, detail.Entry = true, "", sanitizeForDisplay(entry)
 	detail.CreatedAt, detail.ExpiresAt = &created.Time, &expires.Time
 	return detail, nil
+}
+
+func sanitizeForDisplay(entry Entry) Entry {
+	if entry.ExtractionVersion != 0 && entry.ExtractionVersion != currentExtractionVersion {
+		entry.Question, entry.Answer = "", ""
+		entry.QuestionHasAttachments, entry.AnswerHasAttachments = false, false
+		return entry
+	}
+	question := filterDisplayQuestion(conversationText{
+		text: entry.Question, attachments: entry.QuestionHasAttachments, truncated: entry.Truncated,
+	})
+	entry.Question, entry.QuestionHasAttachments = question.text, question.attachments
+	// Older captures discarded message boundaries, so their final answer cannot be verified.
+	if question.blocked || strings.TrimSpace(question.text) == "" && !question.attachments || entry.ExtractionVersion != currentExtractionVersion {
+		entry.Answer, entry.AnswerHasAttachments = "", false
+	}
+	if question.blocked {
+		entry.Question, entry.QuestionHasAttachments = "", false
+	}
+	return entry
 }
 
 // DeleteForUsage deletes only the conversation body. A tombstone blocks a delayed Save.

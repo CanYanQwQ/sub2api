@@ -64,10 +64,10 @@ func TestCollectorResponsesFinalSnapshotsReplaceOnlyTheirOutput(t *testing.T) {
 		`{"type":"response.refusal.delta","output_index":1,"delta":"partial refusal"}`,
 		`{"type":"response.refusal.done","output_index":1,"refusal":"final refusal"}`,
 		`{"type":"response.output_text.done","output_index":0,"content_index":0,"text":"intermediate snapshot"}`,
-		`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"final head"},{"type":"output_text","text":"final tail"}]}}`,
-		`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"final head"},{"type":"output_text","text":"final tail"}]},{"type":"message","role":"assistant","content":[]}]}}`,
+		`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"final head"},{"type":"output_text","text":"final tail"}]}}`,
+		`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"final head"},{"type":"output_text","text":"final tail"}]},{"type":"message","role":"assistant","phase":"commentary","content":[]}]}}`,
 	)), "text/event-stream")
-	if entry := collector.Finish(200); entry.Answer != "final head\nfinal tail\nfinal refusal" || !entry.Complete || entry.Truncated {
+	if entry := collector.Finish(200); entry.Answer != "final head\nfinal tail" || !entry.Complete || entry.Truncated {
 		t.Fatalf("final snapshots duplicated text or replaced another output: %#v", entry)
 	}
 }
@@ -78,8 +78,8 @@ func TestCollectorResponsesHiddenOnlyOutputStaysEmpty(t *testing.T) {
 	collector.WriteResponse([]byte(sseEvents(
 		`{"type":"response.reasoning_text.delta","delta":"private reasoning"}`,
 		`{"type":"response.function_call_arguments.delta","delta":"private tool arguments"}`,
-		`{"type":"response.output_item.done","item":{"type":"function_call","arguments":"private tool arguments"}}`,
-		`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"private reasoning"}]},{"type":"function_call","arguments":"private tool arguments"},{"type":"message","role":"assistant","content":[{"type":"image","data":"private attachment"}]}]}}`,
+		`{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","arguments":"private tool arguments"}}`,
+		`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"private reasoning"}]},{"type":"function_call","arguments":"private tool arguments"},{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"image","data":"private attachment"}]}]}}`,
 	)), "text/event-stream")
 	if entry := collector.Finish(200); entry.Answer != "" || !entry.Complete || !entry.AnswerHasAttachments {
 		t.Fatalf("tool or reasoning content was used as a visible answer: %#v", entry)

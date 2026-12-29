@@ -12,6 +12,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))
 
 const record: UsageConversation = {
+  extraction_version: 1,
   available: true, question: 'User question', answer: '**AI answer**',
   question_has_attachments: false, answer_has_attachments: false,
   complete: true, truncated: false
@@ -91,6 +92,18 @@ describe('administrator conversation dialog', () => {
     expect(wrapper.get('[data-testid="conversation-question"]').text()).toBe('admin.usageConversation.noQuestion')
     expect(wrapper.text()).toContain('admin.usageConversation.noAnswer')
     expect(wrapper.text()).not.toContain('admin.usageConversation.partial')
+    expect(wrapper.find('[data-testid="conversation-answer"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides legacy mixed answers and their attachment flags with an explicit explanation', async () => {
+    api.getUsageConversation.mockResolvedValue({ ...record, extraction_version: undefined, answer: 'intermediate status mixed with a final answer', answer_has_attachments: true })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="conversation-legacy"]').text()).toBe('admin.usageConversation.legacyHint')
+    expect(wrapper.text()).not.toContain('intermediate status')
+    expect(wrapper.text()).not.toContain('admin.usageConversation.attachment')
+    expect(wrapper.text()).toContain('admin.usageConversation.noAnswer')
     expect(wrapper.find('[data-testid="conversation-answer"]').exists()).toBe(false)
     wrapper.unmount()
   })

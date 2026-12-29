@@ -76,6 +76,19 @@ func TestCaptureRequiresMatchingPrincipalAndBillingIdentity(t *testing.T) {
 	}
 }
 
+func TestCaptureStoresUncertainTurnAsEmptyMarkerWithoutBackgroundAnswer(t *testing.T) {
+	var records recordedConversations
+	capture, ctx := newConversationCapture("/v1/responses", &records)
+	ObserveRequest(ctx, []byte(`{"input":"<send_user_message_question_reply>invalid</send_user_message_question_reply>"}`))
+	capture.WriteResponse([]byte(`{"id":"resp-synthetic-background","status":"completed","output":[{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"background task output"}]}]}`), "application/json")
+	BindUsage(ctx, "client:internal-id", 10, 20, false)
+	capture.Finish(200)
+	got := records.snapshot()
+	if len(got) != 1 || got[0].Entry.ExtractionVersion != currentExtractionVersion || got[0].Entry.Question != "" || got[0].Entry.Answer != "" {
+		t.Fatalf("uncertain task body must be suppressed while keeping its recording marker: %#v", got)
+	}
+}
+
 func TestCaptureHTTPInternalIdentityAndWriteFailure(t *testing.T) {
 	var records recordedConversations
 	capture, ctx := newConversationCapture("/v1/responses", &records)
