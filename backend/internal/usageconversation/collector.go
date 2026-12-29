@@ -255,7 +255,7 @@ func (c *Collector) Finish(status int) Entry {
 		c.raw, c.line, c.event, c.prefix = nil, nil, nil, nil
 		c.closed = true
 	}
-	if !(status >= 200 && status < 300 || c.websocket && status == 101) {
+	if (status < 200 || status >= 300) && (!c.websocket || status != 101) {
 		c.incomplete = true
 	}
 	return c.snapshot()
@@ -303,9 +303,9 @@ func (c *Collector) snapshot() Entry {
 			continue
 		}
 		if text.Len() > 0 {
-			text.WriteByte('\n')
+			_ = text.WriteByte('\n')
 		}
-		text.WriteString(c.segments[key])
+		_, _ = text.WriteString(c.segments[key])
 	}
 	var truncated bool
 	entry.Answer, truncated = limitConversationText(text.String(), maxTextBytes)

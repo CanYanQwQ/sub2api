@@ -21,7 +21,7 @@ func TestUsageConversationMiddlewareKeepsOriginalQuestionAndDeliveredText(t *tes
 	gin.SetMode(gin.TestMode)
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	manager, err := usageconversation.NewManager(db, strings.Repeat("12", 32))
 	require.NoError(t, err)
 	defer manager.Stop()
@@ -63,7 +63,7 @@ func TestUsageConversationMiddlewareKeepsOriginalQuestionAndDeliveredText(t *tes
 func TestUsageConversationMiddlewareDisabledDoesNotReadBodies(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	manager, err := usageconversation.NewManager(db, strings.Repeat("12", 32))
 	require.NoError(t, err)
 	defer manager.Stop()

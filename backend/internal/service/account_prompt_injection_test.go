@@ -79,7 +79,8 @@ func TestInjectAccountSystemPromptResponsesLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, string(first), string(second))
 			root := promptInjectionObject(t, first)
-			instructions := root["instructions"].(string)
+			instructions, ok := root["instructions"].(string)
+			require.True(t, ok)
 			require.Equal(t, 1, strings.Count(instructions, accountPromptInjectionBegin))
 			if position == "prepend" {
 				require.True(t, strings.HasSuffix(instructions, original))
@@ -164,11 +165,17 @@ func TestInjectAccountSystemPromptSelectedModelsOnly(t *testing.T) {
 					require.Equal(t, first, second)
 					root := promptInjectionObject(t, first)
 					var instructions string
+					var ok bool
 					if protocol == "chat" {
-						instructions = root["messages"].([]any)[0].(map[string]any)["content"].(string)
+						messages, valid := root["messages"].([]any)
+						require.True(t, valid)
+						message, valid := messages[0].(map[string]any)
+						require.True(t, valid)
+						instructions, ok = message["content"].(string)
 					} else {
-						instructions = root["instructions"].(string)
+						instructions, ok = root["instructions"].(string)
 					}
+					require.True(t, ok)
 					require.Equal(t, 1, strings.Count(instructions, accountPromptInjectionBegin))
 					require.Equal(t, 1, strings.Count(instructions, rule.Prompt))
 					if position == "prepend" {

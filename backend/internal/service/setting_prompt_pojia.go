@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
-	_ "embed"
 	"fmt"
 	"sync"
 )

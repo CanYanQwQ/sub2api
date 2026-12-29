@@ -380,8 +380,8 @@ func InjectAccountPojiaSystemPrompt(account *Account, protocol, model string, bo
 			}
 			cleaned = append(cleaned, message)
 		}
-		switch {
-		case firstIdx == -1:
+		switch firstIdx {
+		case -1:
 			content, modified, err := composeAccountPojiaContent(nil, head, tail, "text")
 			if err != nil {
 				return body, err
@@ -390,7 +390,7 @@ func InjectAccountPojiaSystemPrompt(account *Account, protocol, model string, bo
 				cleaned = append([]map[string]json.RawMessage{{"role": json.RawMessage(`"system"`), "content": content}}, cleaned...)
 				changed = true
 			}
-		case firstIdx == lastIdx:
+		case lastIdx:
 			content, modified, err := composeAccountPojiaContent(cleaned[firstIdx]["content"], head, tail, "text")
 			if err != nil {
 				return body, err

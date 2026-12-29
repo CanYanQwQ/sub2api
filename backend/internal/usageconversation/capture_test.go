@@ -169,7 +169,7 @@ func TestCaptureContextPropagationAndNilSafety(t *testing.T) {
 	var records recordedConversations
 	capture, parent := newConversationCapture("/v1/responses", &records)
 	child := CopyContext(parent, context.Background())
-	if FromContext(nil) != nil || FromContext(child) != capture {
+	if FromContext(context.Background()) != nil || FromContext(child) != capture {
 		t.Fatal("capture context not preserved")
 	}
 	ObserveRequest(context.Background(), []byte(`{"input":"ignored"}`))
